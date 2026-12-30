@@ -104,8 +104,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
     visuals.hyperlink_color = PRIMARY;
     visuals.window_stroke = egui::Stroke::new(1.0_f32, border(dark));
-    visuals.window_rounding = egui::Rounding::same(14.0);
-    visuals.menu_rounding = egui::Rounding::same(10.0);
+    visuals.window_corner_radius = egui::CornerRadius::same(14);
+    visuals.menu_corner_radius = egui::CornerRadius::same(10);
 
     visuals.widgets.noninteractive.bg_fill = card(dark);
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, divider(dark));
@@ -133,15 +133,15 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 }
 
 pub fn card_frame(dark: bool) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(card(dark))
         .stroke(egui::Stroke::new(1.0_f32, border(dark)))
-        .rounding(egui::Rounding::same(16.0))
-        .inner_margin(egui::Margin::same(18.0))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::same(18))
         .shadow(egui::epaint::Shadow {
-            offset: egui::vec2(0.0, 10.0),
-            blur: 26.0,
-            spread: 0.0,
+            offset: [0, 10],
+            blur: 26,
+            spread: 0,
             color: Color32::from_black_alpha(if dark { 70 } else { 26 }),
         })
 }

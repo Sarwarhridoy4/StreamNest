@@ -167,7 +167,7 @@ fn log_window(app: &mut StreamNestApp, ctx: &egui::Context) {
 
     if copy {
         let text = lines.join("\n");
-        ctx.output_mut(|output| output.copied_text = text);
+        ctx.copy_text(text);
     }
     if close {
         app.view.log_window = None;

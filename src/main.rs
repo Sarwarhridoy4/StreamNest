@@ -14,6 +14,7 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([1180.0, 840.0])
             .with_min_inner_size([420.0, 620.0])
             .with_title("StreamNest Media Downloader"),
+        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
 

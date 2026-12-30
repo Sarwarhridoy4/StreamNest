@@ -29,7 +29,10 @@ pub fn centered(ui: &mut egui::Ui, max_width: f32, add: impl FnOnce(&mut egui::U
 pub fn logo(ui: &mut egui::Ui, texture: Option<&egui::TextureHandle>, size: f32) {
     match texture {
         Some(texture) => {
-            ui.add(egui::Image::new((texture.id(), egui::vec2(size, size))));
+            ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                texture.id(),
+                egui::vec2(size, size),
+            )));
         }
         None => {
             ui.label(
@@ -107,11 +110,11 @@ pub fn labeled(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) 
 pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
     let dark = ui.visuals().dark_mode;
     let value = if value.trim().is_empty() { "-" } else { value };
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(theme::chip_bg(dark))
         .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-        .rounding(egui::Rounding::same(10.0))
-        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.label(
@@ -140,7 +143,7 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     };
     let button = egui::Button::new(RichText::new(label).size(13.5).color(Color32::WHITE))
         .fill(fill)
-        .rounding(egui::Rounding::same(16.0))
+        .corner_radius(egui::CornerRadius::same(16))
         .min_size(egui::vec2(132.0, 34.0));
     ui.add_enabled(enabled, button).clicked()
 }
@@ -154,7 +157,7 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     let button = egui::Button::new(RichText::new(label).size(12.5).color(color))
         .fill(Color32::TRANSPARENT)
         .stroke(egui::Stroke::new(1.5_f32, color))
-        .rounding(egui::Rounding::same(16.0))
+        .corner_radius(egui::CornerRadius::same(16))
         .min_size(egui::vec2(110.0, 30.0));
     ui.add_enabled(enabled, button).clicked()
 }
