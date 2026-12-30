@@ -53,7 +53,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 ] {
                     egui::Frame::none()
                         .fill(theme::chip_bg(dark))
-                        .stroke(egui::Stroke::new(1.0, theme::border(dark)))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
                         .rounding(egui::Rounding::same(10.0))
                         .inner_margin(egui::Margin::symmetric(10.0, 6.0))
                         .show(ui, |ui| {

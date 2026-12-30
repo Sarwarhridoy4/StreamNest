@@ -66,7 +66,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     let dark = ui.visuals().dark_mode;
                     egui::Frame::none()
                         .fill(theme::chip_bg(dark))
-                        .stroke(egui::Stroke::new(1.0, theme::border(dark)))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
                         .rounding(egui::Rounding::same(12.0))
                         .inner_margin(egui::Margin::symmetric(12.0, 8.0))
                         .show(ui, |ui| {

@@ -605,7 +605,7 @@ impl StreamNestApp {
                     let _ = tx.send(AppEvent::FfmpegFinished(Err(error)));
                     return;
                 }
-                let _ = tx.send(AppEvent::FfmpegLog("Command finished successfully."));
+                let _ = tx.send(AppEvent::FfmpegLog("Command finished successfully.".to_string()));
             }
 
             let _ = tx.send(AppEvent::FfmpegFinished(Ok("Install commands finished.".to_string())));

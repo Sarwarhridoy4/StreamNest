@@ -106,8 +106,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           BODY=$(tail -c 60000 build.log 2>/dev/null || echo "no build log produced")
+          printf '[linux] BUILD LOG\n\n``````\n%s\n``````\n' "$BODY" > /tmp/body.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
-            -f "body=[linux] BUILD LOG\n\`\`\`\n$BODY\n\`\`\`" > /dev/null || echo "could not publish log"
+            -F body=@/tmp/body.md > /dev/null || echo "could not publish log"
 
   windows:
     name: Windows (MSI)
@@ -204,4 +205,6 @@ jobs:
         run: |
           $body = if (Test-Path build.log) { Get-Content build.log -Raw } else { 'no build log produced' }
           if ($body.Length -gt 60000) { $body = $body.Substring($body.Length - 60000) }
-          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -f "body=[windows] BUILD LOG`n``````n$body`n``````"
+          $payload = "[windows] BUILD LOG`n`n``````n$body`n``````"
+          Set-Content -Path build/body.md -Value $payload -Encoding UTF8
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@build/body.md

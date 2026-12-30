@@ -98,14 +98,14 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     };
     visuals.override_text_color = Some(text_primary(dark));
     visuals.selection.bg_fill = PRIMARY;
-    visuals.selection.stroke = egui::Stroke::new(1.0, Color32::WHITE);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
     visuals.hyperlink_color = PRIMARY;
-    visuals.window_stroke = egui::Stroke::new(1.0, border(dark));
+    visuals.window_stroke = egui::Stroke::new(1.0_f32, border(dark));
     visuals.window_rounding = egui::Rounding::same(14.0);
     visuals.menu_rounding = egui::Rounding::same(10.0);
 
     visuals.widgets.noninteractive.bg_fill = card(dark);
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, divider(dark));
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, divider(dark));
     visuals.widgets.inactive.bg_fill = if dark {
         Color32::from_rgb(0x26, 0x26, 0x2c)
     } else {
@@ -117,9 +117,9 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     } else {
         Color32::from_rgb(0xe5, 0xe6, 0xef)
     };
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, PRIMARY);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, PRIMARY);
     visuals.widgets.active.bg_fill = PRIMARY;
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, PRIMARY_DARK);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PRIMARY_DARK);
 
     ctx.set_visuals(visuals);
     ctx.style_mut(|style| {
@@ -132,7 +132,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 pub fn card_frame(dark: bool) -> egui::Frame {
     egui::Frame::none()
         .fill(card(dark))
-        .stroke(egui::Stroke::new(1.0, border(dark)))
+        .stroke(egui::Stroke::new(1.0_f32, border(dark)))
         .rounding(egui::Rounding::same(16.0))
         .inner_margin(egui::Margin::same(18.0))
         .shadow(egui::epaint::Shadow {
