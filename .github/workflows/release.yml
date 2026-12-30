@@ -4,13 +4,15 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - "arena/**"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
 
 jobs:
   linux:
@@ -43,10 +45,14 @@ jobs:
             ${{ runner.os }}-cargo-release-
 
       - name: Build release binary
-        run: cargo build --release
+        run: |
+          set -o pipefail
+          cargo build --release 2>&1 | tee build.log
 
       - name: Run tests
-        run: cargo test --all-targets
+        run: |
+          set -o pipefail
+          cargo test --all-targets 2>&1 | tee -a build.log
 
       - name: Read version
         id: ver
@@ -54,11 +60,13 @@ jobs:
 
       - name: Build AppImage
         run: |
+          set -o pipefail
           chmod +x packaging/build_appimage.sh
-          ./packaging/build_appimage.sh "${{ steps.ver.outputs.version }}" x86_64
+          ./packaging/build_appimage.sh "${{ steps.ver.outputs.version }}" x86_64 2>&1 | tee -a build.log
 
       - name: Build RPM
         run: |
+          set -o pipefail
           VERSION="${{ steps.ver.outputs.version }}"
           STAGE="$PWD/build/rpm-stage"
           mkdir -p "$STAGE" build/rpm/BUILD build/rpm/RPMS build/rpm/SOURCES build/rpm/SPECS build/rpm/SRPMS dist
@@ -70,9 +78,9 @@ jobs:
             --define "_topdir $PWD/build/rpm" \
             --define "stage $STAGE" \
             --define "debug_package %{nil}" \
-            build/rpm/SPECS/streamnest.spec
+            build/rpm/SPECS/streamnest.spec 2>&1 | tee -a build.log
           find build/rpm/RPMS -name '*.rpm' -exec cp {} dist/ \;
-          ls -l dist
+          ls -l dist | tee -a build.log
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -91,6 +99,15 @@ jobs:
             dist/*.AppImage
             dist/*.rpm
           generate_release_notes: true
+
+      - name: Publish build log
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(tail -c 60000 build.log 2>/dev/null || echo "no build log produced")
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            -f "body=[linux] BUILD LOG\n\`\`\`\n$BODY\n\`\`\`" > /dev/null || echo "could not publish log"
 
   windows:
     name: Windows (MSI)
@@ -116,7 +133,10 @@ jobs:
             ${{ runner.os }}-cargo-release-
 
       - name: Build release binary
-        run: cargo build --release
+        shell: pwsh
+        run: |
+          cargo build --release 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Locate WiX toolset
         id: wix
@@ -156,10 +176,10 @@ jobs:
           Set-Content -Path build/wix/main.wxs -Value $wxs -Encoding UTF8
 
           $wix = "${{ steps.wix.outputs.bin }}"
-          & "$wix\candle.exe" -arch x64 -out 'build/wix/main.wixobj' 'build/wix/main.wxs'
-          if ($LASTEXITCODE -ne 0) { throw 'candle failed' }
-          & "$wix\light.exe" -ext WixUIExtension -cultures:en-us -out "dist/streamnest-$version-x86_64.msi" 'build/wix/main.wixobj'
-          if ($LASTEXITCODE -ne 0) { throw 'light failed' }
+          & "$wix\candle.exe" -arch x64 -out 'build/wix/main.wixobj' 'build/wix/main.wxs' 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$wix\light.exe" -ext WixUIExtension -cultures:en-us -out "dist/streamnest-$version-x86_64.msi" 'build/wix/main.wixobj' 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem dist
 
       - name: Upload Windows artifacts
@@ -175,3 +195,13 @@ jobs:
         with:
           files: dist/*.msi
           generate_release_notes: true
+
+      - name: Publish build log
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $body = if (Test-Path build.log) { Get-Content build.log -Raw } else { 'no build log produced' }
+          if ($body.Length -gt 60000) { $body = $body.Substring($body.Length - 60000) }
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -f "body=[windows] BUILD LOG`n``````n$body`n``````"
