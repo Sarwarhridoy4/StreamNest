@@ -7,8 +7,8 @@ use crate::services::downloader::{
     DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
 };
 use crate::services::ffmpeg::{self, InstallStep};
-use crate::services::ytdlp::YtDlp;
 use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo};
+use crate::services::ytdlp::YtDlp;
 use crate::state::{
     detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode,
     HistoryEntry, Settings,

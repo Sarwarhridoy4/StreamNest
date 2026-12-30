@@ -5,7 +5,8 @@ use crate::platform;
 use crate::utils::file_manager::state_dir;
 
 /// Standalone build of yt-dlp (a single self-contained executable, no Python runtime).
-pub const DOWNLOAD_URL_LINUX: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
+pub const DOWNLOAD_URL_LINUX: &str =
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
 pub const DOWNLOAD_URL_MACOS: &str =
     "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos";
 pub const DOWNLOAD_URL_WINDOWS: &str =
@@ -76,7 +77,11 @@ impl YtDlp {
     }
 
     pub fn managed_binary() -> PathBuf {
-        let name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+        let name = if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        };
         Self::managed_dir().join(name)
     }
 
@@ -194,16 +199,49 @@ impl YtDlp {
     fn package_manager_commands() -> Vec<Vec<String>> {
         let mut commands: Vec<Vec<String>> = Vec::new();
         if cfg!(windows) {
-            commands.push(vec!["winget".into(), "upgrade".into(), "--id".into(), "yt-dlp.yt-dlp".into(), "-e".into(), "--silent".into()]);
+            commands.push(vec![
+                "winget".into(),
+                "upgrade".into(),
+                "--id".into(),
+                "yt-dlp.yt-dlp".into(),
+                "-e".into(),
+                "--silent".into(),
+            ]);
             commands.push(vec!["scoop".into(), "update".into(), "yt-dlp".into()]);
         } else if cfg!(target_os = "macos") {
             commands.push(vec!["brew".into(), "upgrade".into(), "yt-dlp".into()]);
         } else {
-            commands.push(vec!["apt-get".into(), "install".into(), "--only-upgrade".into(), "-y".into(), "yt-dlp".into()]);
-            commands.push(vec!["dnf".into(), "upgrade".into(), "-y".into(), "yt-dlp".into()]);
-            commands.push(vec!["yum".into(), "update".into(), "-y".into(), "yt-dlp".into()]);
-            commands.push(vec!["pacman".into(), "-S".into(), "--noconfirm".into(), "yt-dlp".into()]);
-            commands.push(vec!["zypper".into(), "update".into(), "-y".into(), "yt-dlp".into()]);
+            commands.push(vec![
+                "apt-get".into(),
+                "install".into(),
+                "--only-upgrade".into(),
+                "-y".into(),
+                "yt-dlp".into(),
+            ]);
+            commands.push(vec![
+                "dnf".into(),
+                "upgrade".into(),
+                "-y".into(),
+                "yt-dlp".into(),
+            ]);
+            commands.push(vec![
+                "yum".into(),
+                "update".into(),
+                "-y".into(),
+                "yt-dlp".into(),
+            ]);
+            commands.push(vec![
+                "pacman".into(),
+                "-S".into(),
+                "--noconfirm".into(),
+                "yt-dlp".into(),
+            ]);
+            commands.push(vec![
+                "zypper".into(),
+                "update".into(),
+                "-y".into(),
+                "yt-dlp".into(),
+            ]);
         }
         commands
     }
@@ -251,7 +289,10 @@ impl YtDlp {
         }
 
         if Self::version_of(&target).is_none() {
-            return Err(format!("downloaded file at {} is not runnable", target.display()));
+            return Err(format!(
+                "downloaded file at {} is not runnable",
+                target.display()
+            ));
         }
         Ok(())
     }
