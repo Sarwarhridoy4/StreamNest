@@ -87,14 +87,14 @@ jobs:
           ./scripts/build_linux_packages.sh
 
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streamnest-linux-binary
           path: dist/streamnest
           retention-days: 7
 
       - name: Upload tarball
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streamnest-linux-package
           path: dist/*.tar.gz

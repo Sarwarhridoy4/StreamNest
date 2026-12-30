@@ -108,7 +108,7 @@ jobs:
           dpkg-deb --info dist/*.deb | tee -a build.log
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streamnest-linux
           path: |
@@ -201,7 +201,7 @@ jobs:
           Get-ChildItem dist
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streamnest-windows
           path: dist/*.msi
