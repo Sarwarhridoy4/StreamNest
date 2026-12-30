@@ -122,6 +122,21 @@ fn confirm_erase(app: &mut StreamNestApp, ctx: &egui::Context) {
     }
 }
 
+fn log_line_color(line: &str, dark: bool) -> egui::Color32 {
+    let upper = line.to_ascii_uppercase();
+    if upper.contains("ERROR") {
+        theme::ERROR
+    } else if upper.contains("WARNING") {
+        theme::WARNING
+    } else if upper.trim_start().starts_with("HINT") {
+        theme::INFO
+    } else if upper.starts_with("[DOWNLOAD]") || upper.starts_with("[INFO]") {
+        theme::text_muted(dark)
+    } else {
+        theme::text_primary(dark)
+    }
+}
+
 fn log_window(app: &mut StreamNestApp, ctx: &egui::Context) {
     let Some(kind) = app.view.log_window else {
         return;
@@ -142,26 +157,86 @@ fn log_window(app: &mut StreamNestApp, ctx: &egui::Context) {
     egui::Window::new(title)
         .collapsible(false)
         .resizable(true)
-        .default_size([760.0, 420.0])
+        .default_size([840.0, 540.0])
+        .min_size([520.0, 320.0])
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
-                .stick_to_bottom(true)
-                .max_height(330.0)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for line in &lines {
-                        ui.label(RichText::new(line).monospace().size(10.5));
+            let dark = ui.visuals().dark_mode;
+            let errors = lines.iter().filter(|line| line.contains("ERROR")).count();
+            let warnings = lines
+                .iter()
+                .filter(|line| line.contains("WARNING"))
+                .count();
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{} lines", lines.len()))
+                        .size(11.5)
+                        .color(theme::text_muted(dark)),
+                );
+                if errors > 0 {
+                    ui.label(
+                        RichText::new(format!("{errors} errors"))
+                            .size(11.5)
+                            .color(theme::ERROR),
+                    );
+                }
+                if warnings > 0 {
+                    ui.label(
+                        RichText::new(format!("{warnings} warnings"))
+                            .size(11.5)
+                            .color(theme::WARNING),
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui::secondary_button(ui, "Copy all", !lines.is_empty()) {
+                        copy = true;
                     }
+                });
+            });
+
+            ui.add_space(6.0);
+
+            egui::Frame::NONE
+                .fill(theme::input(dark))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
+                .corner_radius(egui::CornerRadius::same(10))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical()
+                        .stick_to_bottom(true)
+                        .max_height(360.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            if lines.is_empty() {
+                                ui.label(
+                                    RichText::new("Nothing has been logged yet.")
+                                        .size(12.0)
+                                        .color(theme::text_muted(dark)),
+                                );
+                            }
+                            for line in &lines {
+                                ui.label(
+                                    RichText::new(line)
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(log_line_color(line, dark)),
+                                );
+                            }
+                        });
                 });
 
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui::secondary_button(ui, "Copy all", !lines.is_empty()) {
-                    copy = true;
-                }
                 if ui::primary_button(ui, "Close", true) {
                     close = true;
                 }
+                ui.label(
+                    RichText::new("Hints for common failures are added to the log automatically.")
+                        .size(11.0)
+                        .color(theme::text_muted(dark)),
+                );
             });
         });
 

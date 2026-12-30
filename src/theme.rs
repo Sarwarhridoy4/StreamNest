@@ -131,7 +131,18 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     visuals.widgets.active.bg_fill = PRIMARY;
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PRIMARY_DARK);
 
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, divider(dark));
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, text_muted(dark));
+
     style.visuals = visuals;
+    style.text_styles = [
+        (egui::TextStyle::Heading, egui::FontId::new(21.0, egui::FontFamily::Proportional)),
+        (egui::TextStyle::Body, egui::FontId::new(13.5, egui::FontFamily::Proportional)),
+        (egui::TextStyle::Button, egui::FontId::new(13.5, egui::FontFamily::Proportional)),
+        (egui::TextStyle::Small, egui::FontId::new(11.5, egui::FontFamily::Proportional)),
+        (egui::TextStyle::Monospace, egui::FontId::new(12.0, egui::FontFamily::Monospace)),
+    ]
+    .into();
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
     style.spacing.button_padding = egui::vec2(12.0, 7.0);
     style.spacing.interact_size.y = 28.0;

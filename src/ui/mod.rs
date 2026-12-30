@@ -163,9 +163,43 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
 }
 
 pub fn text_field(ui: &mut egui::Ui, value: &mut String, hint: &str) -> egui::Response {
-    ui.add(
-        egui::TextEdit::singleline(value)
-            .hint_text(hint)
-            .desired_width(f32::INFINITY),
-    )
+    let dark = ui.visuals().dark_mode;
+    egui::Frame::NONE
+        .fill(theme::input(dark))
+        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .desired_width(f32::INFINITY),
+            )
+        })
+        .inner
+}
+
+/// Pill shaped tab used by the bottom navigation bar.
+pub fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
+    let dark = ui.visuals().dark_mode;
+    let (fill, text_color, stroke) = if selected {
+        (
+            theme::PRIMARY,
+            egui::Color32::WHITE,
+            egui::Stroke::new(1.0_f32, theme::PRIMARY),
+        )
+    } else {
+        (
+            egui::Color32::TRANSPARENT,
+            theme::text_muted(dark),
+            egui::Stroke::new(1.0_f32, theme::border(dark)),
+        )
+    };
+    let button = egui::Button::new(RichText::new(label).size(13.5).color(text_color))
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(egui::CornerRadius::same(18))
+        .min_size(egui::vec2(108.0, 32.0));
+    ui.add(button).clicked()
 }

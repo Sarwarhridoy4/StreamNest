@@ -213,6 +213,7 @@ impl StreamNestApp {
             write_annotations: settings.write_annotations,
             add_metadata: settings.add_metadata,
             playlist_random: settings.playlist_random,
+            js_runtimes: non_empty(&settings.js_runtimes),
             user_agent: non_empty(&settings.user_agent),
             referer: non_empty(&settings.referer),
             socket_timeout: settings.socket_timeout,
@@ -436,6 +437,58 @@ impl StreamNestApp {
         }
     }
 
+    /// Maps well-known yt-dlp failures to an actionable hint for the user.
+    fn diagnose_failure(&self) -> Option<String> {
+        let tail: Vec<String> = self
+            .logs
+            .ytdlp
+            .iter()
+            .rev()
+            .take(120)
+            .map(|line| line.to_lowercase())
+            .collect();
+        let has = |needle: &str| tail.iter().any(|line| line.contains(needle));
+
+        if has("http error 403") || has("403: forbidden") {
+            return Some(
+                "The site rejected the media request (HTTP 403). YouTube usually needs a current \
+                 yt-dlp build and a JavaScript runtime: press \"Install / update yt-dlp\" in \
+                 Settings, and set a JS runtime there if yt-dlp asks for one. Signed-out sessions \
+                 can also trigger 403 - enable \"Cookies from browser\" with your browser selected."
+                    .to_string(),
+            );
+        }
+        if has("sign in to confirm") || has("please sign in") || has("confirm your age") {
+            return Some(
+                "This video needs a signed-in session. In Settings pick \"Cookies from browser\" \
+                 (e.g. chrome or firefox) or supply an exported cookies.txt file."
+                    .to_string(),
+            );
+        }
+        if has("no supported javascript runtime") || has("js runtime") {
+            return Some(
+                "yt-dlp needs a JavaScript runtime for this site. Install deno (deno.com) or set \
+                 Settings -> JS runtime to something like \"node\" or \"deno:/path/to/deno\"."
+                    .to_string(),
+            );
+        }
+        if has("older than 90 days") || has("unsupported url") {
+            return Some(
+                "Your yt-dlp build looks stale. Press \"Install / update yt-dlp\" in Settings to \
+                 fetch the current standalone binary (apt builds are often months behind)."
+                    .to_string(),
+            );
+        }
+        if has("ffmpeg") && (has("not found") || has("is not installed")) {
+            return Some(
+                "FFmpeg is missing, so merging/extraction cannot run. Use the FFmpeg panel to \
+                 install it, then press \"Re-check FFmpeg\"."
+                    .to_string(),
+            );
+        }
+        None
+    }
+
     fn handle_error(&mut self, context: DownloadContext, message: String) {
         self.push_ytdlp_log(format!("ERROR: {message}"));
         match context {
@@ -450,7 +503,16 @@ impl StreamNestApp {
                 self.state.reset_progress(&format!("Error: {message}"));
             }
         }
-        self.view.result_dialog = Some(("Download Error".to_string(), message));
+        let hint = self.diagnose_failure();
+        if let Some(hint) = &hint {
+            self.push_ytdlp_log(format!("HINT: {hint}"));
+            self.show_toast("Download failed - see the hint in the log.", theme::WARNING);
+        }
+        let body = match hint {
+            Some(hint) => format!("{message}\n\n{hint}"),
+            None => message,
+        };
+        self.view.result_dialog = Some(("Download Error".to_string(), body));
     }
 
     fn append_history(&mut self, context: DownloadContext, message: &str) {
@@ -715,6 +777,7 @@ impl StreamNestApp {
         settings.download_archive = buffer.download_archive.trim().to_string();
         settings.format_sort = buffer.format_sort.trim().to_string();
         settings.max_downloads = parse_positive_int(&buffer.max_downloads);
+        settings.js_runtimes = buffer.js_runtimes.trim().to_string();
         settings.user_agent = buffer.user_agent.trim().to_string();
         settings.referer = buffer.referer.trim().to_string();
         settings.socket_timeout = parse_optional_float(&buffer.socket_timeout);

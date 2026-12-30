@@ -205,6 +205,7 @@ pub struct Settings {
     pub write_annotations: bool,
     pub add_metadata: bool,
     pub playlist_random: bool,
+    pub js_runtimes: String,
     pub user_agent: String,
     pub referer: String,
     pub socket_timeout: Option<f64>,

@@ -160,6 +160,7 @@ pub struct TextBuffers {
     pub download_archive: String,
     pub format_sort: String,
     pub max_downloads: String,
+    pub js_runtimes: String,
     pub user_agent: String,
     pub referer: String,
     pub socket_timeout: String,
@@ -183,6 +184,7 @@ impl TextBuffers {
             download_archive: settings.download_archive.clone(),
             format_sort: settings.format_sort.clone(),
             max_downloads: optional_int_to_text(settings.max_downloads),
+            js_runtimes: settings.js_runtimes.clone(),
             user_agent: settings.user_agent.clone(),
             referer: settings.referer.clone(),
             socket_timeout: optional_float_to_text(settings.socket_timeout),
@@ -449,9 +451,23 @@ impl StreamNestApp {
                 AppEvent::YtdlpVersion(version) => {
                     self.ytdlp_version = version.clone().unwrap_or_default();
                     match version {
-                        Some(version) => self.push_ytdlp_log(format!(
-                            "yt-dlp version {version} loaded successfully."
-                        )),
+                        Some(version) => {
+                            self.push_ytdlp_log(format!(
+                                "yt-dlp version {version} loaded successfully."
+                            ));
+                            if let Some(age) = crate::services::ytdlp::YtDlp::version_age_days(&version)
+                            {
+                                if age > 90 {
+                                    self.push_ytdlp_log(format!(
+                                        "WARNING: Your yt-dlp version is {age} days old. HTTP 403 errors are usually fixed by updating: Settings -> Install / update yt-dlp."
+                                    ));
+                                    self.show_toast(
+                                        "yt-dlp is out of date - update it from Settings for reliable downloads.",
+                                        theme::WARNING,
+                                    );
+                                }
+                            }
+                        }
                         None => self.push_ytdlp_log(format!(
                             "yt-dlp was not found. Download the standalone binary from {} or use Settings -> Install / update yt-dlp.",
                             crate::services::ytdlp::YtDlp::download_url()
@@ -548,8 +564,7 @@ impl StreamNestApp {
                     ui.add_space(4.0);
                     for tab in Tab::ALL {
                         let selected = current == tab;
-                        let text = RichText::new(tab.label()).size(14.0);
-                        if ui.selectable_label(selected, text).clicked() {
+                        if ui::nav_item(ui, tab.label(), selected) {
                             requested = Some(tab);
                         }
                         ui.add_space(2.0);
