@@ -85,7 +85,11 @@ pub fn success_or_error(is_error: bool) -> Color32 {
 
 /// Applies the app palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, dark: bool) {
-    let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
+    let theme = if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
     let mut style = (*ctx.style_of(theme)).clone();
 
     let mut visuals = if dark {
