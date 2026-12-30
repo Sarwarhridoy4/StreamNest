@@ -85,6 +85,9 @@ pub fn success_or_error(is_error: bool) -> Color32 {
 
 /// Applies the app palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, dark: bool) {
+    let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
+    let mut style = (*ctx.style_of(theme)).clone();
+
     let mut visuals = if dark {
         egui::Visuals::dark()
     } else {
@@ -124,12 +127,13 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     visuals.widgets.active.bg_fill = PRIMARY;
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PRIMARY_DARK);
 
-    ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        style.spacing.button_padding = egui::vec2(12.0, 7.0);
-        style.spacing.interact_size.y = 28.0;
-    });
+    style.visuals = visuals;
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.interact_size.y = 28.0;
+
+    ctx.set_theme(theme);
+    ctx.set_style_of(theme, style);
 }
 
 pub fn card_frame(dark: bool) -> egui::Frame {

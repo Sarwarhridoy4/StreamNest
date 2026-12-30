@@ -342,7 +342,7 @@ impl StreamNestApp {
                 notice_shown: false,
             },
             theme_mode: ThemeMode::System,
-            system_dark: cc.egui_ctx.style().visuals.dark_mode,
+            system_dark: cc.egui_ctx.style_of(cc.egui_ctx.theme()).visuals.dark_mode,
             applied_dark: None,
             downloader,
             extractor: FormatExtractor::new(ytdlp.clone()),
@@ -483,20 +483,20 @@ impl StreamNestApp {
     }
 
     fn draw_top_bar(&mut self, root: &mut egui::Ui) {
-        let dark = root.ctx().style().visuals.dark_mode;
+        let dark = root.style().visuals.dark_mode;
         let theme_label = self.theme_mode.label().to_string();
         let show_back = !self.view.show_welcome;
         let logo = self.logo.clone();
         let mut toggle_theme = false;
         let mut back_to_welcome = false;
 
-        egui::TopBottomPanel::top("streamnest-header")
+        egui::Panel::top("streamnest-header")
             .frame(
                 egui::Frame::NONE
                     .fill(theme::card(dark))
                     .inner_margin(egui::Margin::symmetric(16, 10)),
             )
-            .show_inside(root, |ui| {
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui::logo(ui, logo.as_ref(), 30.0);
                     ui.vertical(|ui| {
@@ -528,7 +528,7 @@ impl StreamNestApp {
     }
 
     fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
-        let dark = root.ctx().style().visuals.dark_mode;
+        let dark = root.style().visuals.dark_mode;
         let current = self.view.tab;
         let version_text = if self.ytdlp_version.is_empty() {
             "yt-dlp version unknown".to_string()
@@ -537,13 +537,13 @@ impl StreamNestApp {
         };
         let mut requested: Option<Tab> = None;
 
-        egui::TopBottomPanel::bottom("streamnest-nav")
+        egui::Panel::bottom("streamnest-nav")
             .frame(
                 egui::Frame::NONE
                     .fill(theme::card(dark))
                     .inner_margin(egui::Margin::symmetric(16, 8)),
             )
-            .show_inside(root, |ui| {
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(4.0);
                     for tab in Tab::ALL {
@@ -570,11 +570,11 @@ impl StreamNestApp {
     }
 
     fn draw_splash(&mut self, root: &mut egui::Ui) {
-        let dark = root.ctx().style().visuals.dark_mode;
+        let dark = root.style().visuals.dark_mode;
         let ctx = root.ctx().clone();
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::background(dark)))
-            .show_inside(root, |ui| {
+            .show(root, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.32).max(40.0));
                     ui::logo(ui, self.logo.as_ref(), 96.0);
@@ -608,7 +608,7 @@ impl StreamNestApp {
             return;
         }
 
-        egui::Area::new(egui::Id::new("streamnest-toasts"))
+        egui::Area::new(egui::Id::unique("streamnest-toasts"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -18.0))
             .show(ctx, |ui| {
                 for toast in &self.toasts {
@@ -644,7 +644,7 @@ impl eframe::App for StreamNestApp {
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        let dark = root.ctx().style().visuals.dark_mode;
+        let dark = root.style().visuals.dark_mode;
 
         if !self.splash_done {
             self.draw_splash(root);
@@ -658,7 +658,7 @@ impl eframe::App for StreamNestApp {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::background(dark)))
-            .show_inside(root, |ui| {
+            .show(root, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -683,4 +683,35 @@ impl eframe::App for StreamNestApp {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
+}
+
+pub fn parse_optional_float(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+}
+
+pub fn parse_positive_int(value: &str) -> Option<u32> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<u32>().ok().filter(|number| *number > 0)
+}
+
+pub fn optional_float_to_text(value: Option<f64>) -> String {
+    match value {
+        Some(number) if number.fract() == 0.0 => format!("{}", number as i64),
+        Some(number) => number.to_string(),
+        None => String::new(),
+    }
+}
+
+pub fn optional_int_to_text(value: Option<u32>) -> String {
+    value.map(|number| number.to_string()).unwrap_or_default()
 }
