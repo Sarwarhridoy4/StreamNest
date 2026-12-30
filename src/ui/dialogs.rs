@@ -162,10 +162,7 @@ fn log_window(app: &mut StreamNestApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             let dark = ui.visuals().dark_mode;
             let errors = lines.iter().filter(|line| line.contains("ERROR")).count();
-            let warnings = lines
-                .iter()
-                .filter(|line| line.contains("WARNING"))
-                .count();
+            let warnings = lines.iter().filter(|line| line.contains("WARNING")).count();
 
             ui.horizontal(|ui| {
                 ui.label(

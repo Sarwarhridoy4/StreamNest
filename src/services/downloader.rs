@@ -303,7 +303,11 @@ impl DownloadRequest {
             "--format-sort",
             trimmed_option(&self.format_sort),
         );
-        push_opt(&mut args, "--js-runtimes", trimmed_option(&self.js_runtimes));
+        push_opt(
+            &mut args,
+            "--js-runtimes",
+            trimmed_option(&self.js_runtimes),
+        );
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));
         if let Some(value) = self.socket_timeout {

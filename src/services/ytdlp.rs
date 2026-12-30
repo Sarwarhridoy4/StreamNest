@@ -146,7 +146,8 @@ impl YtDlp {
             Ok(()) => {
                 return Ok(format!(
                     "yt-dlp {} installed to {}.",
-                    Self::version_of(&Self::managed_binary()).unwrap_or_else(|| "binary".to_string()),
+                    Self::version_of(&Self::managed_binary())
+                        .unwrap_or_else(|| "binary".to_string()),
                     Self::managed_binary().display()
                 ))
             }

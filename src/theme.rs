@@ -136,11 +136,26 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 
     style.visuals = visuals;
     style.text_styles = [
-        (egui::TextStyle::Heading, egui::FontId::new(21.0, egui::FontFamily::Proportional)),
-        (egui::TextStyle::Body, egui::FontId::new(13.5, egui::FontFamily::Proportional)),
-        (egui::TextStyle::Button, egui::FontId::new(13.5, egui::FontFamily::Proportional)),
-        (egui::TextStyle::Small, egui::FontId::new(11.5, egui::FontFamily::Proportional)),
-        (egui::TextStyle::Monospace, egui::FontId::new(12.0, egui::FontFamily::Monospace)),
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(21.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(11.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(12.0, egui::FontFamily::Monospace),
+        ),
     ]
     .into();
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
