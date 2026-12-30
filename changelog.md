@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.2.0] - 2026-12-30
+
+### Fixed — `HTTP Error 403: Forbidden` downloads
+- The app-managed standalone `yt-dlp` in the state directory now takes precedence over binaries found on
+  `PATH`, so a months-old `apt`/distro build can no longer silently take over.
+- **Settings → Install / update yt-dlp** now self-updates first, then downloads the standalone binary
+  (no root required) and only then falls back to package managers.
+- New **Settings → JS runtime** field is forwarded to yt-dlp as `--js-runtimes`, which current yt-dlp
+  releases need to solve YouTube signatures.
+- A stale yt-dlp (older than 90 days) is reported at startup in the log and as a toast.
+- yt-dlp failures are diagnosed: 403, `Sign in to confirm`, a missing JavaScript runtime and a missing
+  FFmpeg each produce a concrete fix in the error dialog and a `HINT:` line in the log.
+
+### Changed — interface
+- Text inputs are framed, rounded and use theme typography with hint text.
+- The log window is a console with colour-coded `ERROR` / `WARNING` / `HINT` lines, line counters and a
+  copy button in the header.
+- Bottom navigation uses pill tabs with a primary-coloured active state.
+- egui/eframe upgraded to 0.38.1 (glow renderer).
+
 ## [3.1.0] - 2026-12-30
 
 ### Changed — 100% Python-free
