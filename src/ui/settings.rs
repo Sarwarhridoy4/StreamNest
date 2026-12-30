@@ -155,6 +155,12 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             changed |= text_row(ui, "Referer", "Referer URL", &mut app.text.referer);
             changed |= text_row(
                 ui,
+                "JS runtime",
+                "Optional: deno, node, or deno:/path/to/deno (newer yt-dlp needs it for YouTube)",
+                &mut app.text.js_runtimes,
+            );
+            changed |= text_row(
+                ui,
                 "Socket timeout",
                 "Seconds before failing on unresponsive host",
                 &mut app.text.socket_timeout,

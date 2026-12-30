@@ -112,6 +112,7 @@ pub struct DownloadRequest {
     pub write_annotations: bool,
     pub add_metadata: bool,
     pub playlist_random: bool,
+    pub js_runtimes: Option<String>,
     pub user_agent: Option<String>,
     pub referer: Option<String>,
     pub socket_timeout: Option<f64>,
@@ -159,6 +160,7 @@ impl Default for DownloadRequest {
             write_annotations: false,
             add_metadata: false,
             playlist_random: false,
+            js_runtimes: None,
             user_agent: None,
             referer: None,
             socket_timeout: None,
@@ -300,6 +302,11 @@ impl DownloadRequest {
             &mut args,
             "--format-sort",
             trimmed_option(&self.format_sort),
+        );
+        push_opt(
+            &mut args,
+            "--js-runtimes",
+            trimmed_option(&self.js_runtimes),
         );
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));

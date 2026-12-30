@@ -51,11 +51,11 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     "Dark & light themes",
                     "Sequential queue",
                 ] {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(theme::chip_bg(dark))
                         .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-                        .rounding(egui::Rounding::same(10.0))
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.label(RichText::new(label).size(11.5));
                         });

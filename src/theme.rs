@@ -85,6 +85,13 @@ pub fn success_or_error(is_error: bool) -> Color32 {
 
 /// Applies the app palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, dark: bool) {
+    let theme = if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    let mut style = (*ctx.style_of(theme)).clone();
+
     let mut visuals = if dark {
         egui::Visuals::dark()
     } else {
@@ -104,8 +111,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
     visuals.hyperlink_color = PRIMARY;
     visuals.window_stroke = egui::Stroke::new(1.0_f32, border(dark));
-    visuals.window_rounding = egui::Rounding::same(14.0);
-    visuals.menu_rounding = egui::Rounding::same(10.0);
+    visuals.window_corner_radius = egui::CornerRadius::same(14);
+    visuals.menu_corner_radius = egui::CornerRadius::same(10);
 
     visuals.widgets.noninteractive.bg_fill = card(dark);
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, divider(dark));
@@ -124,24 +131,51 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     visuals.widgets.active.bg_fill = PRIMARY;
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PRIMARY_DARK);
 
-    ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        style.spacing.button_padding = egui::vec2(12.0, 7.0);
-        style.spacing.interact_size.y = 28.0;
-    });
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, divider(dark));
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, text_muted(dark));
+
+    style.visuals = visuals;
+    style.text_styles = [
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(21.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(11.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(12.0, egui::FontFamily::Monospace),
+        ),
+    ]
+    .into();
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.interact_size.y = 28.0;
+
+    ctx.set_theme(theme);
+    ctx.set_style_of(theme, style);
 }
 
 pub fn card_frame(dark: bool) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(card(dark))
         .stroke(egui::Stroke::new(1.0_f32, border(dark)))
-        .rounding(egui::Rounding::same(16.0))
-        .inner_margin(egui::Margin::same(18.0))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::same(18))
         .shadow(egui::epaint::Shadow {
-            offset: egui::vec2(0.0, 10.0),
-            blur: 26.0,
-            spread: 0.0,
+            offset: [0, 10],
+            blur: 26,
+            spread: 0,
             color: Color32::from_black_alpha(if dark { 70 } else { 26 }),
         })
 }

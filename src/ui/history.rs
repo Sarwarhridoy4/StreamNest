@@ -57,11 +57,11 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 .show(ui, |ui| {
                     for entry in &entries {
                         let fill = theme::chip_bg(dark);
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(fill)
                             .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-                            .rounding(egui::Rounding::same(12.0))
-                            .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                            .corner_radius(egui::CornerRadius::same(12))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
                             .show(ui, |ui| {
                                 let icon = if entry.is_playlist() {
                                     "Playlist"

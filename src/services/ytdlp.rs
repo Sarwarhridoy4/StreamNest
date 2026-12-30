@@ -28,18 +28,18 @@ impl YtDlp {
                 };
             }
         }
+        let managed = Self::managed_binary();
+        if managed.is_file() {
+            return Self {
+                program: Some(managed),
+            };
+        }
         for name in ["yt-dlp", "yt-dlp.exe", "youtube-dl", "youtube-dl.exe"] {
             if let Some(path) = platform::which(name) {
                 return Self {
                     program: Some(path),
                 };
             }
-        }
-        let managed = Self::managed_binary();
-        if managed.is_file() {
-            return Self {
-                program: Some(managed),
-            };
         }
         Self { program: None }
     }
@@ -116,7 +116,13 @@ impl YtDlp {
         }
     }
 
-    /// Installs or updates yt-dlp without Python: self-update, package manager, or download.
+    /// Age in days of a yt-dlp release (`YYYY.MM.DD`), when the tag is a dated release.
+    pub fn version_age_days(version: &str) -> Option<i64> {
+        let date = chrono::NaiveDate::parse_from_str(version.trim(), "%Y.%m.%d").ok()?;
+        Some((chrono::Utc::now().date_naive() - date).num_days())
+    }
+
+    /// Installs or updates yt-dlp without Python: self-update, standalone download, package manager.
     pub fn update(&self) -> Result<String, String> {
         let mut errors: Vec<String> = Vec::new();
 
@@ -130,8 +136,24 @@ impl YtDlp {
                     return Ok("yt-dlp updated itself successfully.".to_string());
                 }
                 let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                if !message.is_empty() {
+                if !message.is_empty() && !message.contains("not a self-update build") {
                     errors.push(message);
+                }
+            }
+        }
+
+        match self.download_standalone() {
+            Ok(()) => {
+                return Ok(format!(
+                    "yt-dlp {} installed to {}.",
+                    Self::version_of(&Self::managed_binary())
+                        .unwrap_or_else(|| "binary".to_string()),
+                    Self::managed_binary().display()
+                ))
+            }
+            Err(err) => {
+                if !err.is_empty() {
+                    errors.push(err);
                 }
             }
         }
@@ -148,7 +170,7 @@ impl YtDlp {
                 continue;
             };
             if output.status.success() {
-                return Ok("yt-dlp updated successfully.".to_string());
+                return Ok("yt-dlp updated through the platform package manager.".to_string());
             }
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -158,23 +180,11 @@ impl YtDlp {
             }
         }
 
-        match self.download_standalone() {
-            Ok(()) => Ok(format!(
-                "yt-dlp {} downloaded to {}.",
-                Self::version_of(&Self::managed_binary()).unwrap_or_else(|| "binary".to_string()),
-                Self::managed_binary().display()
-            )),
-            Err(err) => {
-                if !err.is_empty() {
-                    errors.push(err);
-                }
-                let detail = errors
-                    .into_iter()
-                    .find(|message| !message.is_empty())
-                    .unwrap_or_else(|| "no supported installer was available".to_string());
-                Err(format!("yt-dlp update failed: {detail}"))
-            }
-        }
+        let detail = errors
+            .into_iter()
+            .find(|message| !message.is_empty())
+            .unwrap_or_else(|| "no supported installer was available".to_string());
+        Err(format!("yt-dlp update failed: {detail}"))
     }
 
     fn version_of(program: &Path) -> Option<String> {
@@ -306,6 +316,14 @@ mod tests {
     fn managed_binary_lives_in_the_tools_directory() {
         let binary = YtDlp::managed_binary();
         assert_eq!(binary.parent(), Some(YtDlp::managed_dir().as_path()));
+    }
+
+    #[test]
+    fn parses_dated_release_versions() {
+        let age = YtDlp::version_age_days("2020.01.01").expect("dated release");
+        assert!(age > 0, "past release should be positive, got {age}");
+        assert!(YtDlp::version_age_days("nightly").is_none());
+        assert!(YtDlp::version_age_days("").is_none());
     }
 
     #[test]
