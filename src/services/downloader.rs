@@ -54,7 +54,6 @@ impl ProgressInfo {
 pub struct DownloadResult {
     pub success: bool,
     pub message: String,
-    pub output_path: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -617,7 +616,6 @@ fn spawn_job(shared: Arc<Shared>, job: Job) {
                     DownloadResult {
                         success: false,
                         message: "Download canceled".to_string(),
-                        output_path: None,
                     }
                 } else {
                     let _ = shared
@@ -626,7 +624,6 @@ fn spawn_job(shared: Arc<Shared>, job: Job) {
                     DownloadResult {
                         success: true,
                         message: "Download completed".to_string(),
-                        output_path: None,
                     }
                 };
                 let _ = shared.tx.send(DownloadEvent::Done { context, result });

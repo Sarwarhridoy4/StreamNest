@@ -54,9 +54,7 @@ impl YtDlp {
 
     /// Returns the installed yt-dlp version, if it can be queried.
     pub fn version(&self) -> Option<String> {
-        if self.program.is_none() {
-            return None;
-        }
+        self.program.as_ref()?;
         let output = self
             .command()
             .arg("--version")

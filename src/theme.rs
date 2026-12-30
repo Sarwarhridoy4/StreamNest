@@ -3,7 +3,6 @@ use eframe::egui::{self, Color32};
 pub const PRIMARY: Color32 = Color32::from_rgb(0x63, 0x66, 0xf1);
 pub const PRIMARY_DARK: Color32 = Color32::from_rgb(0x4f, 0x46, 0xe5);
 pub const SECONDARY: Color32 = Color32::from_rgb(0x8b, 0x5c, 0xf6);
-pub const SECONDARY_DARK: Color32 = Color32::from_rgb(0x7c, 0x3a, 0xed);
 
 pub const SUCCESS: Color32 = Color32::from_rgb(0x10, 0xb9, 0x81);
 pub const ERROR: Color32 = Color32::from_rgb(0xef, 0x44, 0x44);

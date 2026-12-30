@@ -171,7 +171,7 @@ pub fn new_entry_id() -> String {
 }
 
 /// Every persistable yt-dlp option, encrypted at rest.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub subtitles_enabled: bool,
@@ -211,50 +211,6 @@ pub struct Settings {
     pub no_overwrites: bool,
     pub force_overwrites: bool,
     pub no_part: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            subtitles_enabled: false,
-            embed_subtitles: false,
-            subtitles_langs: String::new(),
-            convert_subs: String::new(),
-            cookies_from_browser: String::new(),
-            cookies_file: String::new(),
-            proxy: String::new(),
-            thumbnails_enabled: false,
-            embed_thumbnail: false,
-            convert_thumbnails: String::new(),
-            playlist_start: None,
-            playlist_end: None,
-            skip_unavailable: false,
-            no_abort_on_error: false,
-            rate_limit: String::new(),
-            sleep_interval: None,
-            sleep_requests: None,
-            download_archive: String::new(),
-            format_sort: String::new(),
-            verbose: false,
-            no_warnings: false,
-            geobypass: false,
-            max_downloads: None,
-            playlist_reverse: false,
-            embed_chapters: false,
-            split_chapters: false,
-            write_info_json: false,
-            write_description: false,
-            write_annotations: false,
-            add_metadata: false,
-            playlist_random: false,
-            user_agent: String::new(),
-            referer: String::new(),
-            socket_timeout: None,
-            no_overwrites: false,
-            force_overwrites: false,
-            no_part: false,
-        }
-    }
 }
 
 /// Shared application state: runtime status plus persisted settings.

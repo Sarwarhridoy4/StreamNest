@@ -36,10 +36,11 @@ fn header_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             let color = theme::success_or_error(app.ffmpeg.missing);
             ui.label(RichText::new(&app.ffmpeg.hint).size(12.0).color(color));
-            if app.ffmpeg.missing && app.ffmpeg.supported {
-                if ui::secondary_button(ui, "Install FFmpeg", !app.ffmpeg.running) {
-                    app.request_ffmpeg_install();
-                }
+            if app.ffmpeg.missing
+                && app.ffmpeg.supported
+                && ui::secondary_button(ui, "Install FFmpeg", !app.ffmpeg.running)
+            {
+                app.request_ffmpeg_install();
             }
             if ui::secondary_button(ui, "Re-check FFmpeg", !app.ffmpeg.running) {
                 app.recheck_ffmpeg();

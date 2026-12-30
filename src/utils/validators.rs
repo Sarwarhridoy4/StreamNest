@@ -37,10 +37,8 @@ fn split_host_port(authority: &str) -> Option<(String, Option<u16>)> {
         let (host, rest) = stripped.split_once(']')?;
         let port = if rest.is_empty() {
             None
-        } else if let Some(port) = rest.strip_prefix(':') {
-            Some(port.parse().ok()?)
         } else {
-            return None;
+            Some(rest.strip_prefix(':')?.parse().ok()?)
         };
         return Some((host.to_string(), port));
     }

@@ -36,7 +36,6 @@ impl QualityOption {
 
 #[derive(Clone, Debug)]
 pub struct MediaInfo {
-    pub url: String,
     pub title: String,
     pub thumbnail: String,
     pub is_playlist: bool,
@@ -53,7 +52,6 @@ pub struct PlaylistEntry {
 
 #[derive(Clone, Debug)]
 pub struct PlaylistInfo {
-    pub url: String,
     pub title: String,
     pub entries: Vec<PlaylistEntry>,
     pub options: Vec<QualityOption>,
@@ -118,7 +116,6 @@ impl FormatExtractor {
         };
 
         Ok(MediaInfo {
-            url: url.to_string(),
             title: string_field(&info, "title")
                 .filter(|value| !value.is_empty())
                 .or_else(|| string_field(source, "title"))
@@ -200,7 +197,6 @@ impl FormatExtractor {
         let source_for_options = first_entry_source.as_ref().unwrap_or(&info);
 
         Ok(PlaylistInfo {
-            url: url.to_string(),
             title: string_field(&info, "title")
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "Playlist".to_string()),
