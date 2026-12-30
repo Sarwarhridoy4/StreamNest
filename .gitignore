@@ -1,57 +1,15 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
+# Rust
+/target
+/dist
+/build
+**/*.rs.bk
 
-# Virtual environments
-.venv/
-venv/
-env/
-.uv/
-
-# Build and packaging
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Test and coverage
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-
-# Type checkers and linters
-.mypy_cache/
-.ruff_cache/
-.pyre/
-
-# IDE/editor
-.vscode/
+# Editors / OS
 .idea/
-*.swp
-*.swo
-
-# OS files
+.vscode/
 .DS_Store
-Thumbs.db
 
-# Logs
-*.log
-
-# Local environment
-.env
-.env.*
-
-# Flet runtime/cache
-.flet/
-
-# Local toolchain shims
-.toolchain-bin/
-
-# Local encrypted history artifacts
-state/.history.key
-state/download_history.enc
-
-# Demo media (not bundled into builds)
-assets/demo/
+# Local data
+*.enc
+.history.key
+.settings.key

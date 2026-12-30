@@ -1,0 +1,243 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "arena/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    name: Linux (AppImage + RPM)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential pkg-config curl file rpm \
+            libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev \
+            libgl1-mesa-dev libwayland-dev libxkbcommon-dev libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-release-
+
+      - name: Format and lockfile (branch builds only)
+        if: startsWith(github.ref, 'refs/heads/')
+        run: |
+          cargo fmt --all
+          cargo generate-lockfile
+          git add -A
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: cargo fmt + Cargo.lock"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
+      - name: Build release binary
+        run: |
+          set -o pipefail
+          cargo build --release 2>&1 | tee build.log
+
+      - name: Run tests
+        run: |
+          set -o pipefail
+          cargo test --all-targets 2>&1 | tee -a build.log
+
+      - name: Clippy
+        run: |
+          set -o pipefail
+          cargo clippy --all-targets -- -D warnings 2>&1 | tee -a build.log
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Build AppImage
+        run: |
+          set -o pipefail
+          chmod +x packaging/build_appimage.sh
+          ./packaging/build_appimage.sh "${{ steps.ver.outputs.version }}" x86_64 2>&1 | tee -a build.log
+
+      - name: Build RPM
+        run: |
+          set -o pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          STAGE="$PWD/build/rpm-stage"
+          mkdir -p "$STAGE" build/rpm/BUILD build/rpm/RPMS build/rpm/SOURCES build/rpm/SPECS build/rpm/SRPMS dist
+          install -Dm755 target/release/streamnest "$STAGE/streamnest"
+          install -Dm644 assets/icon-512.png "$STAGE/streamnest.png"
+          install -Dm644 packaging/streamnest.desktop "$STAGE/streamnest.desktop"
+          sed "s/__VERSION__/${VERSION}/g" packaging/streamnest.spec > build/rpm/SPECS/streamnest.spec
+          rpmbuild -bb \
+            --define "_topdir $PWD/build/rpm" \
+            --define "stage $STAGE" \
+            --define "debug_package %{nil}" \
+            build/rpm/SPECS/streamnest.spec 2>&1 | tee -a build.log
+          find build/rpm/RPMS -name '*.rpm' -exec cp {} dist/ \;
+          ls -l dist | tee -a build.log
+
+      - name: Build Debian package
+        run: |
+          set -o pipefail
+          chmod +x packaging/build_deb.sh
+          ./packaging/build_deb.sh "${{ steps.ver.outputs.version }}" amd64 2>&1 | tee -a build.log
+          dpkg-deb --info dist/*.deb | tee -a build.log
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamnest-linux
+          path: |
+            dist/*.AppImage
+            dist/*.rpm
+            dist/*.deb
+          retention-days: 14
+
+      - name: Publish build log
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(tail -c 60000 build.log 2>/dev/null || echo "no build log produced")
+          printf '[linux] BUILD LOG\n\n``````\n%s\n``````\n' "$BODY" > /tmp/body.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            -F body=@/tmp/body.md > /dev/null || echo "could not publish log"
+
+  windows:
+    name: Windows (MSI)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-release-
+
+      - name: Build release binary
+        shell: pwsh
+        run: |
+          cargo build --release 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Locate WiX toolset
+        id: wix
+        shell: pwsh
+        run: |
+          $candle = Get-ChildItem 'C:\Program Files (x86)', 'C:\Program Files' -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like 'WiX Toolset*' } |
+            ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter candle.exe -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+          if (-not $candle) {
+            Write-Host 'WiX not present in the runner image, installing from Chocolatey'
+            choco install wixtoolset --no-progress -y
+            $candle = Get-ChildItem 'C:\Program Files (x86)' -Recurse -Filter candle.exe -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          if (-not $candle) { throw 'could not locate candle.exe' }
+          Write-Host "WiX found at $($candle.DirectoryName)"
+          "bin=$($candle.DirectoryName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path build/wix | Out-Null
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          $text = Get-Content LICENSE -Raw
+          $text = [System.Security.SecurityElement]::Escape($text) -replace "`r?`n", ' \par '
+          $rtf = "{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}\f0\fs16 $text\par}"
+          Set-Content -Path build/wix/LICENSE.rtf -Value $rtf -Encoding ASCII
+
+          $wxs = Get-Content packaging/wix/main.wxs -Raw
+          $wxs = $wxs.Replace('__VERSION__', $version)
+          $wxs = $wxs.Replace('__BINARY__', (Resolve-Path 'target/release/streamnest.exe').Path)
+          $wxs = $wxs.Replace('__ICON__', (Resolve-Path 'assets/icon.ico').Path)
+          $wxs = $wxs.Replace('__LICENSE_RTF__', (Resolve-Path 'build/wix/LICENSE.rtf').Path)
+          Set-Content -Path build/wix/main.wxs -Value $wxs -Encoding UTF8
+
+          $wix = "${{ steps.wix.outputs.bin }}"
+          & "$wix\candle.exe" -arch x64 -out 'build/wix/main.wixobj' 'build/wix/main.wxs' 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$wix\light.exe" -ext WixUIExtension -cultures:en-us -out "dist/streamnest-$version-x86_64.msi" 'build/wix/main.wixobj' 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamnest-windows
+          path: dist/*.msi
+          retention-days: 14
+
+      - name: Publish build log
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $body = if (Test-Path build.log) { Get-Content build.log -Raw } else { 'no build log produced' }
+          if ($body.Length -gt 60000) { $body = $body.Substring($body.Length - 60000) }
+          $payload = "[windows] BUILD LOG`n`n``````n$body`n``````"
+          $out = Join-Path $env:RUNNER_TEMP 'body.md'
+          Set-Content -Path $out -Value $payload -Encoding UTF8
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F "body=@$out"
+
+  publish:
+    name: Publish GitHub release
+    runs-on: ubuntu-latest
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lR artifacts
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

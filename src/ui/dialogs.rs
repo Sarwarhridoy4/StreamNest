@@ -1,0 +1,335 @@
+use std::path::PathBuf;
+
+use eframe::egui::{self, RichText};
+
+use crate::app::{LogKind, StreamNestApp};
+use crate::services::ffmpeg;
+use crate::theme;
+use crate::ui;
+
+pub fn draw(app: &mut StreamNestApp, ctx: &egui::Context) {
+    result_dialog(app, ctx);
+    history_details(app, ctx);
+    confirm_erase(app, ctx);
+    log_window(app, ctx);
+    ffmpeg_confirm(app, ctx);
+    ffmpeg_password(app, ctx);
+    folder_picker(app, ctx);
+}
+
+fn window(title: &str) -> egui::Window<'static> {
+    egui::Window::new(title.to_string())
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+}
+
+fn result_dialog(app: &mut StreamNestApp, ctx: &egui::Context) {
+    let Some((title, message)) = app.view.result_dialog.clone() else {
+        return;
+    };
+    let mut close = false;
+
+    window(&title).default_width(460.0).show(ctx, |ui| {
+        ui.label(RichText::new(message.clone()).size(12.5));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if ui::primary_button(ui, "OK", true) {
+                close = true;
+            }
+        });
+    });
+
+    if close {
+        app.view.result_dialog = None;
+    }
+}
+
+fn history_details(app: &mut StreamNestApp, ctx: &egui::Context) {
+    let Some(entry) = app.view.history_details.clone() else {
+        return;
+    };
+    let mut close = false;
+
+    window("History details")
+        .default_width(520.0)
+        .show(ctx, |ui| {
+            let rows = [
+                ("Title", entry.title.clone()),
+                ("Platform", entry.platform_label().to_string()),
+                ("Timestamp", entry.timestamp.clone()),
+                ("Context", entry.context.clone()),
+                ("Mode", entry.mode.clone()),
+                ("Quality", entry.quality.clone()),
+                ("Save folder", entry.save_directory.clone()),
+                (
+                    "URL",
+                    if entry.url.is_empty() {
+                        "-".to_string()
+                    } else {
+                        entry.url.clone()
+                    },
+                ),
+                ("Result", entry.message.clone()),
+            ];
+            for (label, value) in rows {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("{label}:")).size(11.5).strong());
+                    ui.label(RichText::new(value).size(11.5).monospace());
+                });
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::primary_button(ui, "Close", true) {
+                    close = true;
+                }
+            });
+        });
+
+    if close {
+        app.view.history_details = None;
+    }
+}
+
+fn confirm_erase(app: &mut StreamNestApp, ctx: &egui::Context) {
+    if !app.view.confirm_erase {
+        return;
+    }
+
+    let mut cancel = false;
+    let mut erase = false;
+
+    window("Erase download history")
+        .default_width(460.0)
+        .show(ctx, |ui| {
+            ui.label("This will permanently remove all saved history entries.");
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Erase", true) {
+                    erase = true;
+                }
+            });
+        });
+
+    if cancel {
+        app.view.confirm_erase = false;
+    }
+    if erase {
+        app.erase_history();
+    }
+}
+
+fn log_window(app: &mut StreamNestApp, ctx: &egui::Context) {
+    let Some(kind) = app.view.log_window else {
+        return;
+    };
+
+    let title = match kind {
+        LogKind::Ffmpeg => "FFmpeg install log",
+        LogKind::Ytdlp => "yt-dlp log",
+    };
+    let lines: Vec<String> = match kind {
+        LogKind::Ffmpeg => app.logs.ffmpeg_install.clone(),
+        LogKind::Ytdlp => app.logs.ytdlp.clone(),
+    };
+
+    let mut close = false;
+    let mut copy = false;
+
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(true)
+        .default_size([760.0, 420.0])
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(true)
+                .max_height(330.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for line in &lines {
+                        ui.label(RichText::new(line).monospace().size(10.5));
+                    }
+                });
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Copy all", !lines.is_empty()) {
+                    copy = true;
+                }
+                if ui::primary_button(ui, "Close", true) {
+                    close = true;
+                }
+            });
+        });
+
+    if copy {
+        let text = lines.join("\n");
+        ctx.output_mut(|output| output.copied_text = text);
+    }
+    if close {
+        app.view.log_window = None;
+    }
+}
+
+fn ffmpeg_confirm(app: &mut StreamNestApp, ctx: &egui::Context) {
+    let Some(plan) = app.view.ffmpeg_confirm.clone() else {
+        return;
+    };
+
+    let mut cancel = false;
+    let mut install = false;
+    let needs_password = ffmpeg::plan_requires_password(&plan);
+
+    window("Install FFmpeg")
+        .default_width(560.0)
+        .show(ctx, |ui| {
+            ui.label("Run the following command(s) to install FFmpeg?");
+            ui.add_space(8.0);
+            for step in &plan {
+                ui.label(RichText::new(step.display()).monospace().size(11.0));
+            }
+            if needs_password {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("A password prompt will appear for privileged commands.")
+                        .size(11.0)
+                        .color(theme::WARNING),
+                );
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Install", true) {
+                    install = true;
+                }
+            });
+        });
+
+    if cancel {
+        app.view.ffmpeg_confirm = None;
+    }
+    if install {
+        app.confirm_ffmpeg_install();
+    }
+}
+
+fn ffmpeg_password(app: &mut StreamNestApp, ctx: &egui::Context) {
+    if app.view.ffmpeg_password.is_none() {
+        return;
+    }
+
+    let mut cancel = false;
+    let mut submit = false;
+
+    window("Administrator password required")
+        .default_width(440.0)
+        .show(ctx, |ui| {
+            ui.label("Enter your password to run privileged install commands.");
+            ui.add_space(6.0);
+            if let Some(password) = app.view.ffmpeg_password.as_mut() {
+                ui.add(
+                    egui::TextEdit::singleline(password)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+            if let Some(error) = app.view.password_error.clone() {
+                ui.label(RichText::new(error).size(11.0).color(theme::ERROR));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Continue", true) {
+                    submit = true;
+                }
+            });
+        });
+
+    if cancel {
+        app.cancel_ffmpeg_password();
+    }
+    if submit {
+        app.submit_ffmpeg_password();
+    }
+}
+
+fn folder_picker(app: &mut StreamNestApp, ctx: &egui::Context) {
+    if app.view.folder_picker.is_none() {
+        return;
+    }
+
+    let mut navigate: Option<PathBuf> = None;
+    let mut apply = false;
+    let mut cancel = false;
+
+    egui::Window::new("Select download folder")
+        .collapsible(false)
+        .resizable(true)
+        .default_size([580.0, 440.0])
+        .show(ctx, |ui| {
+            let Some(picker) = app.view.folder_picker.as_mut() else {
+                return;
+            };
+
+            ui.horizontal(|ui| {
+                if ui.button("Up").clicked() {
+                    if let Some(parent) = picker.current.parent() {
+                        navigate = Some(parent.to_path_buf());
+                    }
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut picker.input)
+                        .hint_text("Type a folder path")
+                        .desired_width(f32::INFINITY),
+                );
+                if ui.button("Go").clicked() {
+                    navigate = Some(PathBuf::from(picker.input.trim()));
+                }
+            });
+
+            if let Some(error) = picker.error.clone() {
+                ui.label(RichText::new(error).size(11.0).color(theme::ERROR));
+            }
+
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .max_height(260.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for entry in picker.entries.clone() {
+                        let name = entry
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| entry.to_string_lossy().to_string());
+                        if ui.selectable_label(false, format!("> {name}")).clicked() {
+                            navigate = Some(entry);
+                        }
+                    }
+                });
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Use this folder", true) {
+                    apply = true;
+                }
+            });
+        });
+
+    if cancel {
+        app.close_folder_picker();
+    } else if apply {
+        app.apply_picked_folder();
+    } else if let Some(target) = navigate {
+        app.navigate_folder_picker(target);
+    }
+}
