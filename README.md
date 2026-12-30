@@ -5,11 +5,11 @@
 StreamNest downloads video, audio and playlist items from any site yt-dlp supports, with quality selection,
 live progress/speed/ETA, an encrypted download history, and a System/Dark/Light theme.
 
-- **Language:** Rust 2021 (MSRV 1.76)
+- **Language:** Rust 2021 (MSRV 1.88)
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.1.0
+- **Version:** 3.2.0
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
