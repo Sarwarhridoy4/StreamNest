@@ -44,6 +44,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-release-
 
+      - name: Format (branch builds only)
+        if: startsWith(github.ref, 'refs/heads/')
+        run: |
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "style: cargo fmt"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
       - name: Build release binary
         run: |
           set -o pipefail
@@ -53,6 +64,11 @@ jobs:
         run: |
           set -o pipefail
           cargo test --all-targets 2>&1 | tee -a build.log
+
+      - name: Clippy
+        run: |
+          set -o pipefail
+          cargo clippy --all-targets -- -D warnings 2>&1 | tee -a build.log
 
       - name: Read version
         id: ver
