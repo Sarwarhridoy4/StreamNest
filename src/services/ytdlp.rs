@@ -14,12 +14,16 @@ impl YtDlp {
         if let Some(custom) = std::env::var_os("STREAMNEST_YTDLP") {
             let path = PathBuf::from(custom);
             if path.exists() {
-                return Self { program: Some(path) };
+                return Self {
+                    program: Some(path),
+                };
             }
         }
         for name in ["yt-dlp", "yt-dlp.exe", "youtube-dl", "youtube-dl.exe"] {
             if let Some(path) = platform::which(name) {
-                return Self { program: Some(path) };
+                return Self {
+                    program: Some(path),
+                };
             }
         }
         Self { program: None }
@@ -74,8 +78,20 @@ impl YtDlp {
     /// Updates yt-dlp through pip/pipx, falling back to the self-update flag.
     pub fn update(&self) -> Result<String, String> {
         let attempts: Vec<Vec<String>> = vec![
-            vec!["python3".into(), "-m".into(), "pip".into(), "install".into(), "-U".into(), "yt-dlp".into()],
-            vec!["pip3".into(), "install".into(), "-U".into(), "yt-dlp".into()],
+            vec![
+                "python3".into(),
+                "-m".into(),
+                "pip".into(),
+                "install".into(),
+                "-U".into(),
+                "yt-dlp".into(),
+            ],
+            vec![
+                "pip3".into(),
+                "install".into(),
+                "-U".into(),
+                "yt-dlp".into(),
+            ],
             vec!["pip".into(), "install".into(), "-U".into(), "yt-dlp".into()],
             vec!["pipx".into(), "upgrade".into(), "yt-dlp".into()],
         ];

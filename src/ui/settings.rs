@@ -26,8 +26,22 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui::muted(ui, &format!("yt-dlp: {}", if app.ytdlp_version.is_empty() { "unknown".to_string() } else { app.ytdlp_version.clone() }));
-                let ffmpeg_version = app.ffmpeg.version.clone().unwrap_or_else(|| "not detected".to_string());
+                ui::muted(
+                    ui,
+                    &format!(
+                        "yt-dlp: {}",
+                        if app.ytdlp_version.is_empty() {
+                            "unknown".to_string()
+                        } else {
+                            app.ytdlp_version.clone()
+                        }
+                    ),
+                );
+                let ffmpeg_version = app
+                    .ffmpeg
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "not detected".to_string());
                 ui::muted(ui, &format!("FFmpeg: {ffmpeg_version}"));
                 if ui::secondary_button(ui, "Update yt-dlp", true) {
                     app.update_ytdlp();
@@ -41,41 +55,121 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             ui::section(ui, "Thumbnails");
             changed |= thumbnails_section(app, ui);
             ui::section(ui, "Rate limit / sleep");
-            changed |= text_row(ui, "Rate limit", "e.g. 50K, 2M (bytes/sec)", &mut app.text.rate_limit);
-            changed |= text_row(ui, "Sleep interval", "Seconds before each download", &mut app.text.sleep_interval);
-            changed |= text_row(ui, "Sleep requests", "Seconds between extraction requests", &mut app.text.sleep_requests);
+            changed |= text_row(
+                ui,
+                "Rate limit",
+                "e.g. 50K, 2M (bytes/sec)",
+                &mut app.text.rate_limit,
+            );
+            changed |= text_row(
+                ui,
+                "Sleep interval",
+                "Seconds before each download",
+                &mut app.text.sleep_interval,
+            );
+            changed |= text_row(
+                ui,
+                "Sleep requests",
+                "Seconds between extraction requests",
+                &mut app.text.sleep_requests,
+            );
             ui::section(ui, "Download archive");
-            changed |= text_row(ui, "Archive file", "Skip already-downloaded URLs", &mut app.text.download_archive);
+            changed |= text_row(
+                ui,
+                "Archive file",
+                "Skip already-downloaded URLs",
+                &mut app.text.download_archive,
+            );
             ui::section(ui, "yt-dlp engine");
-            changed |= text_row(ui, "Format sort", "e.g. res,ext:mp4:mime,fps", &mut app.text.format_sort);
-            changed |= ui.checkbox(&mut app.state.settings.verbose, "Verbose output").changed();
-            changed |= ui.checkbox(&mut app.state.settings.no_warnings, "No warnings").changed();
-            changed |= ui.checkbox(&mut app.state.settings.geobypass, "Geo bypass").changed();
-            changed |= text_row(ui, "Max downloads", "Max number of items to download", &mut app.text.max_downloads);
+            changed |= text_row(
+                ui,
+                "Format sort",
+                "e.g. res,ext:mp4:mime,fps",
+                &mut app.text.format_sort,
+            );
+            changed |= ui
+                .checkbox(&mut app.state.settings.verbose, "Verbose output")
+                .changed();
+            changed |= ui
+                .checkbox(&mut app.state.settings.no_warnings, "No warnings")
+                .changed();
+            changed |= ui
+                .checkbox(&mut app.state.settings.geobypass, "Geo bypass")
+                .changed();
+            changed |= text_row(
+                ui,
+                "Max downloads",
+                "Max number of items to download",
+                &mut app.text.max_downloads,
+            );
             ui.horizontal_wrapped(|ui| {
-                changed |= ui.checkbox(&mut app.state.settings.playlist_reverse, "Reverse playlist order").changed();
-                changed |= ui.checkbox(&mut app.state.settings.playlist_random, "Random playlist order").changed();
+                changed |= ui
+                    .checkbox(
+                        &mut app.state.settings.playlist_reverse,
+                        "Reverse playlist order",
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut app.state.settings.playlist_random,
+                        "Random playlist order",
+                    )
+                    .changed();
             });
             ui::section(ui, "Chapters and metadata");
             ui.horizontal_wrapped(|ui| {
-                changed |= ui.checkbox(&mut app.state.settings.embed_chapters, "Embed chapters").changed();
-                changed |= ui.checkbox(&mut app.state.settings.split_chapters, "Split by chapters").changed();
-                changed |= ui.checkbox(&mut app.state.settings.write_info_json, "Write info JSON").changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.embed_chapters, "Embed chapters")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.split_chapters, "Split by chapters")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.write_info_json, "Write info JSON")
+                    .changed();
             });
             ui.horizontal_wrapped(|ui| {
-                changed |= ui.checkbox(&mut app.state.settings.write_description, "Write description").changed();
-                changed |= ui.checkbox(&mut app.state.settings.write_annotations, "Write annotations").changed();
-                changed |= ui.checkbox(&mut app.state.settings.add_metadata, "Add metadata").changed();
+                changed |= ui
+                    .checkbox(
+                        &mut app.state.settings.write_description,
+                        "Write description",
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut app.state.settings.write_annotations,
+                        "Write annotations",
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.add_metadata, "Add metadata")
+                    .changed();
             });
             ui::section(ui, "Network");
-            changed |= text_row(ui, "User-Agent", "Custom User-Agent string", &mut app.text.user_agent);
+            changed |= text_row(
+                ui,
+                "User-Agent",
+                "Custom User-Agent string",
+                &mut app.text.user_agent,
+            );
             changed |= text_row(ui, "Referer", "Referer URL", &mut app.text.referer);
-            changed |= text_row(ui, "Socket timeout", "Seconds before failing on unresponsive host", &mut app.text.socket_timeout);
+            changed |= text_row(
+                ui,
+                "Socket timeout",
+                "Seconds before failing on unresponsive host",
+                &mut app.text.socket_timeout,
+            );
             ui::section(ui, "Overwrites");
             ui.horizontal_wrapped(|ui| {
-                changed |= ui.checkbox(&mut app.state.settings.no_overwrites, "No overwrites").changed();
-                changed |= ui.checkbox(&mut app.state.settings.force_overwrites, "Force overwrites").changed();
-                changed |= ui.checkbox(&mut app.state.settings.no_part, "No .part files").changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.no_overwrites, "No overwrites")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.force_overwrites, "Force overwrites")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut app.state.settings.no_part, "No .part files")
+                    .changed();
             });
 
             ui.add_space(12.0);
@@ -104,14 +198,25 @@ fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
     ui::section(ui, "Subtitles");
     ui.horizontal_wrapped(|ui| {
         changed |= ui
-            .checkbox(&mut app.state.settings.subtitles_enabled, "Download subtitles")
+            .checkbox(
+                &mut app.state.settings.subtitles_enabled,
+                "Download subtitles",
+            )
             .changed();
         changed |= ui
-            .checkbox(&mut app.state.settings.embed_subtitles, "Embed subtitles in file")
+            .checkbox(
+                &mut app.state.settings.embed_subtitles,
+                "Embed subtitles in file",
+            )
             .changed();
     });
     ui.horizontal_wrapped(|ui| {
-        changed |= text_row(ui, "Languages", "e.g. en,es,fr (empty for all)", &mut app.text.subtitles_langs);
+        changed |= text_row(
+            ui,
+            "Languages",
+            "e.g. en,es,fr (empty for all)",
+            &mut app.text.subtitles_langs,
+        );
         ui::labeled(ui, "Convert subtitles", |ui| {
             egui::ComboBox::from_id_salt("convert-subs")
                 .selected_text(if app.state.settings.convert_subs.is_empty() {
@@ -122,11 +227,19 @@ fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
                 .width(150.0)
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut app.state.settings.convert_subs, String::new(), "Keep original")
+                        .selectable_value(
+                            &mut app.state.settings.convert_subs,
+                            String::new(),
+                            "Keep original",
+                        )
                         .changed();
                     for value in ["srt", "vtt", "ttml"] {
                         changed |= ui
-                            .selectable_value(&mut app.state.settings.convert_subs, value.to_string(), value.to_uppercase())
+                            .selectable_value(
+                                &mut app.state.settings.convert_subs,
+                                value.to_string(),
+                                value.to_uppercase(),
+                            )
                             .changed();
                     }
                 });
@@ -151,19 +264,37 @@ fn cookies_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
                 .width(150.0)
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut app.state.settings.cookies_from_browser, String::new(), "None")
+                        .selectable_value(
+                            &mut app.state.settings.cookies_from_browser,
+                            String::new(),
+                            "None",
+                        )
                         .changed();
                     for browser in ["chrome", "firefox", "edge", "safari", "opera", "brave"] {
                         changed |= ui
-                            .selectable_value(&mut app.state.settings.cookies_from_browser, browser.to_string(), browser)
+                            .selectable_value(
+                                &mut app.state.settings.cookies_from_browser,
+                                browser.to_string(),
+                                browser,
+                            )
                             .changed();
                     }
                 });
         });
     });
 
-    changed |= text_row(ui, "Cookies file", "Path to cookies.txt", &mut app.text.cookies_file);
-    changed |= text_row(ui, "Proxy", "e.g. socks5://127.0.0.1:1080", &mut app.text.proxy);
+    changed |= text_row(
+        ui,
+        "Cookies file",
+        "Path to cookies.txt",
+        &mut app.text.cookies_file,
+    );
+    changed |= text_row(
+        ui,
+        "Proxy",
+        "e.g. socks5://127.0.0.1:1080",
+        &mut app.text.proxy,
+    );
 
     changed
 }
@@ -173,10 +304,16 @@ fn thumbnails_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
 
     ui.horizontal_wrapped(|ui| {
         changed |= ui
-            .checkbox(&mut app.state.settings.thumbnails_enabled, "Download thumbnail")
+            .checkbox(
+                &mut app.state.settings.thumbnails_enabled,
+                "Download thumbnail",
+            )
             .changed();
         changed |= ui
-            .checkbox(&mut app.state.settings.embed_thumbnail, "Embed thumbnail in file")
+            .checkbox(
+                &mut app.state.settings.embed_thumbnail,
+                "Embed thumbnail in file",
+            )
             .changed();
     });
     ui::labeled(ui, "Convert thumbnail", |ui| {
@@ -189,11 +326,19 @@ fn thumbnails_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
             .width(150.0)
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut app.state.settings.convert_thumbnails, String::new(), "Keep original")
+                    .selectable_value(
+                        &mut app.state.settings.convert_thumbnails,
+                        String::new(),
+                        "Keep original",
+                    )
                     .changed();
                 for value in ["jpg", "png", "webp"] {
                     changed |= ui
-                        .selectable_value(&mut app.state.settings.convert_thumbnails, value.to_string(), value.to_uppercase())
+                        .selectable_value(
+                            &mut app.state.settings.convert_thumbnails,
+                            value.to_string(),
+                            value.to_uppercase(),
+                        )
                         .changed();
                 }
             });

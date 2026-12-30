@@ -189,7 +189,10 @@ fn push_opt(args: &mut Vec<String>, flag: &str, value: Option<&str>) {
 }
 
 fn trimmed_option(value: &Option<String>) -> Option<&str> {
-    value.as_deref().map(str::trim).filter(|value| !value.is_empty())
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
 }
 
 impl DownloadRequest {
@@ -226,21 +229,41 @@ impl DownloadRequest {
 
         if self.subtitles {
             push_flag(&mut args, "--write-subs");
-            push_opt(&mut args, "--sub-langs", trimmed_option(&self.subtitles_langs));
-            push_opt(&mut args, "--convert-subs", trimmed_option(&self.convert_subs));
+            push_opt(
+                &mut args,
+                "--sub-langs",
+                trimmed_option(&self.subtitles_langs),
+            );
+            push_opt(
+                &mut args,
+                "--convert-subs",
+                trimmed_option(&self.convert_subs),
+            );
         }
 
-        push_opt(&mut args, "--cookies-from-browser", trimmed_option(&self.cookies_from_browser));
+        push_opt(
+            &mut args,
+            "--cookies-from-browser",
+            trimmed_option(&self.cookies_from_browser),
+        );
         push_opt(&mut args, "--cookies", trimmed_option(&self.cookies_file));
         push_opt(&mut args, "--proxy", trimmed_option(&self.proxy));
 
         if self.thumbnails {
             push_flag(&mut args, "--write-thumbnail");
-            push_opt(&mut args, "--convert-thumbnails", trimmed_option(&self.convert_thumbnails));
+            push_opt(
+                &mut args,
+                "--convert-thumbnails",
+                trimmed_option(&self.convert_thumbnails),
+            );
         }
 
         if self.mode == DownloadMode::Playlist {
-            push_opt(&mut args, "--playlist-items", trimmed_option(&self.playlist_items));
+            push_opt(
+                &mut args,
+                "--playlist-items",
+                trimmed_option(&self.playlist_items),
+            );
             if let Some(start) = self.playlist_start {
                 push_value(&mut args, "--playlist-start", &start.to_string());
             }
@@ -269,8 +292,16 @@ impl DownloadRequest {
         if let Some(value) = self.sleep_requests {
             push_value(&mut args, "--sleep-requests", &value.to_string());
         }
-        push_opt(&mut args, "--download-archive", trimmed_option(&self.download_archive));
-        push_opt(&mut args, "--format-sort", trimmed_option(&self.format_sort));
+        push_opt(
+            &mut args,
+            "--download-archive",
+            trimmed_option(&self.download_archive),
+        );
+        push_opt(
+            &mut args,
+            "--format-sort",
+            trimmed_option(&self.format_sort),
+        );
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));
         if let Some(value) = self.socket_timeout {
@@ -345,10 +376,17 @@ impl DownloadRequest {
 
 fn parse_number(value: &str) -> Option<f64> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("na") || trimmed.eq_ignore_ascii_case("none") || trimmed == "N/A" {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("na")
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed == "N/A"
+    {
         return None;
     }
-    trimmed.parse::<f64>().ok().filter(|number| number.is_finite() && *number >= 0.0)
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite() && *number >= 0.0)
 }
 
 fn parse_percent_str(value: &str) -> Option<f32> {
@@ -403,7 +441,9 @@ pub fn parse_progress_line(line: &str) -> Option<ProgressInfo> {
     }
 
     let percent = match (downloaded, total) {
-        (Some(downloaded), Some(total)) if total > 0 => (downloaded as f32 / total as f32).clamp(0.0, 1.0),
+        (Some(downloaded), Some(total)) if total > 0 => {
+            (downloaded as f32 / total as f32).clamp(0.0, 1.0)
+        }
         _ => percent_hint.unwrap_or(0.0),
     };
 
@@ -438,7 +478,9 @@ impl SpeedTracker {
         }
 
         if info.speed.is_none() {
-            if let (Some(downloaded), Some(previous)) = (info.downloaded_bytes, self.last_downloaded) {
+            if let (Some(downloaded), Some(previous)) =
+                (info.downloaded_bytes, self.last_downloaded)
+            {
                 let elapsed = self.last_instant.elapsed().as_secs_f64();
                 if elapsed > 0.0 && downloaded > previous {
                     info.speed = Some((downloaded - previous) as f64 / elapsed);
@@ -447,7 +489,9 @@ impl SpeedTracker {
         }
 
         if info.eta.is_none() {
-            if let (Some(speed), Some(total), Some(downloaded)) = (info.speed, info.total_bytes, info.downloaded_bytes) {
+            if let (Some(speed), Some(total), Some(downloaded)) =
+                (info.speed, info.total_bytes, info.downloaded_bytes)
+            {
                 if speed > 0.0 && total > downloaded {
                     info.eta = Some(((total - downloaded) as f64 / speed).round() as u64);
                 }
@@ -509,11 +553,19 @@ impl DownloaderService {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.shared.inner.lock().map(|inner| inner.busy).unwrap_or(false)
+        self.shared
+            .inner
+            .lock()
+            .map(|inner| inner.busy)
+            .unwrap_or(false)
     }
 
     pub fn queue_size(&self) -> usize {
-        self.shared.inner.lock().map(|inner| inner.queue.len()).unwrap_or(0)
+        self.shared
+            .inner
+            .lock()
+            .map(|inner| inner.queue.len())
+            .unwrap_or(0)
     }
 
     pub fn set_ffmpeg_dir(&self, dir: Option<PathBuf>) {
@@ -557,10 +609,7 @@ fn spawn_job(shared: Arc<Shared>, job: Job) {
         let context = job.context;
         match execute_job(&shared, &job, context) {
             Err(message) => {
-                let _ = shared.tx.send(DownloadEvent::Error {
-                    context,
-                    message,
-                });
+                let _ = shared.tx.send(DownloadEvent::Error { context, message });
             }
             Ok(()) => {
                 let cancelled = shared.cancel.load(Ordering::SeqCst);
@@ -571,17 +620,16 @@ fn spawn_job(shared: Arc<Shared>, job: Job) {
                         output_path: None,
                     }
                 } else {
-                    let _ = shared.tx.send(DownloadEvent::Log("Download completed.".to_string()));
+                    let _ = shared
+                        .tx
+                        .send(DownloadEvent::Log("Download completed.".to_string()));
                     DownloadResult {
                         success: true,
                         message: "Download completed".to_string(),
                         output_path: None,
                     }
                 };
-                let _ = shared.tx.send(DownloadEvent::Done {
-                    context,
-                    result,
-                });
+                let _ = shared.tx.send(DownloadEvent::Done { context, result });
             }
         }
         finalize(&shared);
@@ -620,7 +668,10 @@ fn kill_tracked_child(shared: &Arc<Shared>) {
 
 fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Result<(), String> {
     let tx = shared.tx.clone();
-    let _ = tx.send(DownloadEvent::Log(format!("Starting yt-dlp for URL: {}", job.request.url)));
+    let _ = tx.send(DownloadEvent::Log(format!(
+        "Starting yt-dlp for URL: {}",
+        job.request.url
+    )));
 
     if !shared.ytdlp.is_available() {
         return Err(shared.ytdlp.missing_message());
@@ -680,10 +731,7 @@ fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Res
                 }
             }
             let info = tracker.enrich(info);
-            let _ = tx.send(DownloadEvent::Progress {
-                context,
-                info,
-            });
+            let _ = tx.send(DownloadEvent::Progress { context, info });
         } else {
             let trimmed = line.trim_end();
             if !trimmed.is_empty() {
@@ -736,7 +784,8 @@ mod tests {
     }
 
     fn has_pair(args: &[String], flag: &str, value: &str) -> bool {
-        args.windows(2).any(|pair| pair[0] == flag && pair[1] == value)
+        args.windows(2)
+            .any(|pair| pair[0] == flag && pair[1] == value)
     }
 
     #[test]
@@ -747,7 +796,10 @@ mod tests {
         assert!(has_pair(&args, "--merge-output-format", "mp4"));
         assert!(has_pair(&args, "--ffmpeg-location", "/usr/bin"));
         assert!(args.contains(&"--embed-metadata".to_string()));
-        assert_eq!(args.last().map(String::as_str), Some("https://example.com/video"));
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("https://example.com/video")
+        );
         assert!(args.iter().any(|arg| arg.contains("STREAMNEST-DL")));
     }
 
@@ -817,7 +869,9 @@ mod tests {
 
     #[test]
     fn parses_finished_and_postprocessing() {
-        let finished = parse_progress_line("STREAMNEST-DL|finished|500|500|NA|NA|NA|100.0%|/tmp/a.mp4").expect("finished");
+        let finished =
+            parse_progress_line("STREAMNEST-DL|finished|500|500|NA|NA|NA|100.0%|/tmp/a.mp4")
+                .expect("finished");
         assert_eq!(finished.status, ProgressStatus::Finished);
         assert!((finished.percent - 1.0).abs() < f32::EPSILON);
 
@@ -834,10 +888,14 @@ mod tests {
     #[test]
     fn derives_speed_when_missing() {
         let mut tracker = SpeedTracker::new();
-        let first = tracker.enrich(parse_progress_line("STREAMNEST-DL|downloading|0|1000|NA|NA|NA|0%|NA").unwrap());
+        let first = tracker.enrich(
+            parse_progress_line("STREAMNEST-DL|downloading|0|1000|NA|NA|NA|0%|NA").unwrap(),
+        );
         assert_eq!(first.speed, None);
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let second = tracker.enrich(parse_progress_line("STREAMNEST-DL|downloading|500|1000|NA|NA|NA|50%|NA").unwrap());
+        let second = tracker.enrich(
+            parse_progress_line("STREAMNEST-DL|downloading|500|1000|NA|NA|NA|50%|NA").unwrap(),
+        );
         assert!(second.speed.unwrap_or(0.0) > 0.0);
     }
 }

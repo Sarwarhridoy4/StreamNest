@@ -20,14 +20,29 @@ pub struct EncryptedStore {
 
 impl EncryptedStore {
     pub fn history() -> Self {
-        Self::new("download_history.enc", ".history.key", ".tmp_history_", "STREAMNEST_HISTORY_KEY")
+        Self::new(
+            "download_history.enc",
+            ".history.key",
+            ".tmp_history_",
+            "STREAMNEST_HISTORY_KEY",
+        )
     }
 
     pub fn settings() -> Self {
-        Self::new("settings.enc", ".settings.key", ".tmp_settings_", "STREAMNEST_SETTINGS_KEY")
+        Self::new(
+            "settings.enc",
+            ".settings.key",
+            ".tmp_settings_",
+            "STREAMNEST_SETTINGS_KEY",
+        )
     }
 
-    fn new(data_name: &str, key_name: &str, tmp_prefix: &'static str, env_key: &'static str) -> Self {
+    fn new(
+        data_name: &str,
+        key_name: &str,
+        tmp_prefix: &'static str,
+        env_key: &'static str,
+    ) -> Self {
         Self {
             root: state_dir(),
             data_name: data_name.to_string(),
@@ -43,7 +58,10 @@ impl EncryptedStore {
 
     /// Loads and decrypts the payload; tries the fallback directory when needed.
     pub fn load(&self) -> Option<Vec<u8>> {
-        if let Some(payload) = self.try_load(&self.root.join(&self.data_name), &self.root.join(&self.key_name)) {
+        if let Some(payload) = self.try_load(
+            &self.root.join(&self.data_name),
+            &self.root.join(&self.key_name),
+        ) {
             return Some(payload);
         }
         let fallback = self.fallback_root();
@@ -72,7 +90,9 @@ impl EncryptedStore {
             Err(primary_error) => {
                 let fallback = self.fallback_root();
                 self.write_payload(&fallback, payload)
-                    .map_err(|fallback_error| format!("{primary_error}; fallback failed: {fallback_error}"))
+                    .map_err(|fallback_error| {
+                        format!("{primary_error}; fallback failed: {fallback_error}")
+                    })
             }
         }
     }
@@ -93,7 +113,12 @@ impl EncryptedStore {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|value| value.as_nanos())
             .unwrap_or(0);
-        let tmp_path = parent.join(format!("{}{}_{}", self.tmp_prefix, std::process::id(), stamp));
+        let tmp_path = parent.join(format!(
+            "{}{}_{}",
+            self.tmp_prefix,
+            std::process::id(),
+            stamp
+        ));
 
         {
             let mut file = fs::File::create(&tmp_path).map_err(|err| err.to_string())?;
@@ -156,7 +181,8 @@ mod tests {
 
     #[test]
     fn round_trips_payload_through_fernet() {
-        let dir = std::env::temp_dir().join(format!("streamnest-store-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("streamnest-store-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let store = EncryptedStore {
             root: dir.clone(),
@@ -168,7 +194,10 @@ mod tests {
 
         store.save(b"hello streamnest").expect("save should work");
         let raw = fs::read_to_string(dir.join("test.enc")).expect("encrypted file should exist");
-        assert!(!raw.contains("hello streamnest"), "payload must be encrypted");
+        assert!(
+            !raw.contains("hello streamnest"),
+            "payload must be encrypted"
+        );
 
         let loaded = store.load().expect("load should succeed");
         assert_eq!(loaded, b"hello streamnest");

@@ -63,8 +63,16 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                             .rounding(egui::Rounding::same(12.0))
                             .inner_margin(egui::Margin::symmetric(12.0, 8.0))
                             .show(ui, |ui| {
-                                let icon = if entry.is_playlist() { "Playlist" } else { "Media" };
-                                let title = format!("{icon} • {} • {}", entry.platform_label(), entry.title);
+                                let icon = if entry.is_playlist() {
+                                    "Playlist"
+                                } else {
+                                    "Media"
+                                };
+                                let title = format!(
+                                    "{icon} • {} • {}",
+                                    entry.platform_label(),
+                                    entry.title
+                                );
                                 let details = format!(
                                     "{} • {} • {}",
                                     entry.timestamp,
@@ -72,12 +80,19 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                                     entry.quality
                                 );
                                 if ui
-                                    .add(egui::Label::new(RichText::new(title).size(12.5)).sense(egui::Sense::click()))
+                                    .add(
+                                        egui::Label::new(RichText::new(title).size(12.5))
+                                            .sense(egui::Sense::click()),
+                                    )
                                     .clicked()
                                 {
                                     selected = Some(entry.clone());
                                 }
-                                ui.label(RichText::new(details).size(10.5).color(theme::text_muted(dark)));
+                                ui.label(
+                                    RichText::new(details)
+                                        .size(10.5)
+                                        .color(theme::text_muted(dark)),
+                                );
                             });
                         ui.add_space(6.0);
                     }

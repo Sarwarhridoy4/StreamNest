@@ -36,7 +36,10 @@ pub fn effective_uid() -> Option<u32> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     for line in status.lines() {
         if let Some(rest) = line.strip_prefix("Uid:") {
-            return rest.split_whitespace().nth(1).and_then(|value| value.parse().ok());
+            return rest
+                .split_whitespace()
+                .nth(1)
+                .and_then(|value| value.parse().ok());
         }
     }
     None
@@ -135,12 +138,15 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
             spawn_detached(command)
         }
         _ => {
-            let has_display = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+            let has_display = std::env::var_os("DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_DISPLAY").is_some();
             if !has_display {
                 return Err("Cannot open folder: No GUI display detected".to_string());
             }
             let mut last_error = String::from("No file manager found");
-            for program in ["xdg-open", "nautilus", "dolphin", "thunar", "nemo", "pcmanfm"] {
+            for program in [
+                "xdg-open", "nautilus", "dolphin", "thunar", "nemo", "pcmanfm",
+            ] {
                 if which(program).is_none() {
                     continue;
                 }

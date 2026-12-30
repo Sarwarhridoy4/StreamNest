@@ -51,31 +51,40 @@ fn history_details(app: &mut StreamNestApp, ctx: &egui::Context) {
     };
     let mut close = false;
 
-    window("History details").default_width(520.0).show(ctx, |ui| {
-        let rows = [
-            ("Title", entry.title.clone()),
-            ("Platform", entry.platform_label().to_string()),
-            ("Timestamp", entry.timestamp.clone()),
-            ("Context", entry.context.clone()),
-            ("Mode", entry.mode.clone()),
-            ("Quality", entry.quality.clone()),
-            ("Save folder", entry.save_directory.clone()),
-            ("URL", if entry.url.is_empty() { "-".to_string() } else { entry.url.clone() }),
-            ("Result", entry.message.clone()),
-        ];
-        for (label, value) in rows {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{label}:")).size(11.5).strong());
-                ui.label(RichText::new(value).size(11.5).monospace());
-            });
-        }
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            if ui::primary_button(ui, "Close", true) {
-                close = true;
+    window("History details")
+        .default_width(520.0)
+        .show(ctx, |ui| {
+            let rows = [
+                ("Title", entry.title.clone()),
+                ("Platform", entry.platform_label().to_string()),
+                ("Timestamp", entry.timestamp.clone()),
+                ("Context", entry.context.clone()),
+                ("Mode", entry.mode.clone()),
+                ("Quality", entry.quality.clone()),
+                ("Save folder", entry.save_directory.clone()),
+                (
+                    "URL",
+                    if entry.url.is_empty() {
+                        "-".to_string()
+                    } else {
+                        entry.url.clone()
+                    },
+                ),
+                ("Result", entry.message.clone()),
+            ];
+            for (label, value) in rows {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("{label}:")).size(11.5).strong());
+                    ui.label(RichText::new(value).size(11.5).monospace());
+                });
             }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::primary_button(ui, "Close", true) {
+                    close = true;
+                }
+            });
         });
-    });
 
     if close {
         app.view.history_details = None;
@@ -90,18 +99,20 @@ fn confirm_erase(app: &mut StreamNestApp, ctx: &egui::Context) {
     let mut cancel = false;
     let mut erase = false;
 
-    window("Erase download history").default_width(460.0).show(ctx, |ui| {
-        ui.label("This will permanently remove all saved history entries.");
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            if ui::secondary_button(ui, "Cancel", true) {
-                cancel = true;
-            }
-            if ui::primary_button(ui, "Erase", true) {
-                erase = true;
-            }
+    window("Erase download history")
+        .default_width(460.0)
+        .show(ctx, |ui| {
+            ui.label("This will permanently remove all saved history entries.");
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Erase", true) {
+                    erase = true;
+                }
+            });
         });
-    });
 
     if cancel {
         app.view.confirm_erase = false;
@@ -172,30 +183,32 @@ fn ffmpeg_confirm(app: &mut StreamNestApp, ctx: &egui::Context) {
     let mut install = false;
     let needs_password = ffmpeg::plan_requires_password(&plan);
 
-    window("Install FFmpeg").default_width(560.0).show(ctx, |ui| {
-        ui.label("Run the following command(s) to install FFmpeg?");
-        ui.add_space(8.0);
-        for step in &plan {
-            ui.label(RichText::new(step.display()).monospace().size(11.0));
-        }
-        if needs_password {
+    window("Install FFmpeg")
+        .default_width(560.0)
+        .show(ctx, |ui| {
+            ui.label("Run the following command(s) to install FFmpeg?");
             ui.add_space(8.0);
-            ui.label(
-                RichText::new("A password prompt will appear for privileged commands.")
-                    .size(11.0)
-                    .color(theme::WARNING),
-            );
-        }
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            if ui::secondary_button(ui, "Cancel", true) {
-                cancel = true;
+            for step in &plan {
+                ui.label(RichText::new(step.display()).monospace().size(11.0));
             }
-            if ui::primary_button(ui, "Install", true) {
-                install = true;
+            if needs_password {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("A password prompt will appear for privileged commands.")
+                        .size(11.0)
+                        .color(theme::WARNING),
+                );
             }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Install", true) {
+                    install = true;
+                }
+            });
         });
-    });
 
     if cancel {
         app.view.ffmpeg_confirm = None;
@@ -213,25 +226,31 @@ fn ffmpeg_password(app: &mut StreamNestApp, ctx: &egui::Context) {
     let mut cancel = false;
     let mut submit = false;
 
-    window("Administrator password required").default_width(440.0).show(ctx, |ui| {
-        ui.label("Enter your password to run privileged install commands.");
-        ui.add_space(6.0);
-        if let Some(password) = app.view.ffmpeg_password.as_mut() {
-            ui.add(egui::TextEdit::singleline(password).password(true).desired_width(f32::INFINITY));
-        }
-        if let Some(error) = app.view.password_error.clone() {
-            ui.label(RichText::new(error).size(11.0).color(theme::ERROR));
-        }
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if ui::secondary_button(ui, "Cancel", true) {
-                cancel = true;
+    window("Administrator password required")
+        .default_width(440.0)
+        .show(ctx, |ui| {
+            ui.label("Enter your password to run privileged install commands.");
+            ui.add_space(6.0);
+            if let Some(password) = app.view.ffmpeg_password.as_mut() {
+                ui.add(
+                    egui::TextEdit::singleline(password)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
             }
-            if ui::primary_button(ui, "Continue", true) {
-                submit = true;
+            if let Some(error) = app.view.password_error.clone() {
+                ui.label(RichText::new(error).size(11.0).color(theme::ERROR));
             }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Cancel", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Continue", true) {
+                    submit = true;
+                }
+            });
         });
-    });
 
     if cancel {
         app.cancel_ffmpeg_password();

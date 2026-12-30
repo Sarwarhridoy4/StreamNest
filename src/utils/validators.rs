@@ -7,8 +7,8 @@ pub const MAX_HOSTNAME_LENGTH: usize = 253;
 
 /// Ports that are never allowed (privileged or commonly dangerous services).
 pub const BLOCKED_PORTS: &[u16] = &[
-    20, 21, 22, 23, 25, 53, 69, 110, 111, 135, 139, 143, 161, 389, 445, 587, 993, 995, 1433, 3306, 3389, 5432, 5900, 6379, 8080, 8443,
-    27017,
+    20, 21, 22, 23, 25, 53, 69, 110, 111, 135, 139, 143, 161, 389, 445, 587, 993, 995, 1433, 3306,
+    3389, 5432, 5900, 6379, 8080, 8443, 27017,
 ];
 
 /// Path/query fragments that hint at traversal or scheme injection.
@@ -121,7 +121,10 @@ pub fn is_valid_url(url: &str) -> bool {
     }
 
     let lowered_path = parts.path_and_query.to_ascii_lowercase();
-    if SUSPICIOUS_PATTERNS.iter().any(|pattern| lowered_path.contains(pattern)) {
+    if SUSPICIOUS_PATTERNS
+        .iter()
+        .any(|pattern| lowered_path.contains(pattern))
+    {
         return false;
     }
 

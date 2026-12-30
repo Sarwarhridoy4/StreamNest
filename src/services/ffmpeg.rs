@@ -43,7 +43,10 @@ impl FFmpegVersion {
             return result;
         }
 
-        let mut parts: Vec<u32> = numeric.split('.').filter_map(|part| part.parse().ok()).collect();
+        let mut parts: Vec<u32> = numeric
+            .split('.')
+            .filter_map(|part| part.parse().ok())
+            .collect();
         while parts.len() < 3 {
             parts.push(0);
         }
@@ -77,7 +80,11 @@ fn run_version_command(_timeout_seconds: u64) -> (String, String, i32) {
         return (String::new(), "ffmpeg executable not found".to_string(), -1);
     };
 
-    match Command::new(bin).arg("-version").stdin(Stdio::null()).output() {
+    match Command::new(bin)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .output()
+    {
         Ok(output) => (
             String::from_utf8_lossy(&output.stdout).to_string(),
             String::from_utf8_lossy(&output.stderr).to_string(),
@@ -126,7 +133,10 @@ pub fn diagnostic() -> Option<String> {
         match &info.version {
             None => Some(format!(
                 "FFmpeg detected at {}, but its version could not be parsed.",
-                info.bin_path.as_ref().map(|path| path.display().to_string()).unwrap_or_default()
+                info.bin_path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default()
             )),
             Some(version) if !version.meets_minimum() => Some(format!(
                 "FFmpeg {version} is installed, but version {}.{}.{}+ is required.",
@@ -135,7 +145,8 @@ pub fn diagnostic() -> Option<String> {
             Some(_) => None,
         }
     } else {
-        info.diagnostic.or_else(|| Some("FFmpeg is not available.".to_string()))
+        info.diagnostic
+            .or_else(|| Some("FFmpeg is not available.".to_string()))
     }
 }
 
@@ -156,10 +167,18 @@ pub fn install_hint() -> String {
 
     let base = "FFmpeg not found.";
     match platform::os_family() {
-        platform::OsFamily::Linux => format!("{base} Install with your package manager, e.g. `sudo apt install ffmpeg`."),
-        platform::OsFamily::MacOs => format!("{base} Install with Homebrew: `brew install ffmpeg`."),
-        platform::OsFamily::Windows => format!("{base} Install via Winget: `winget install Gyan.FFmpeg`."),
-        platform::OsFamily::Other => format!("{base} Install FFmpeg and ensure it is available in PATH."),
+        platform::OsFamily::Linux => {
+            format!("{base} Install with your package manager, e.g. `sudo apt install ffmpeg`.")
+        }
+        platform::OsFamily::MacOs => {
+            format!("{base} Install with Homebrew: `brew install ffmpeg`.")
+        }
+        platform::OsFamily::Windows => {
+            format!("{base} Install via Winget: `winget install Gyan.FFmpeg`.")
+        }
+        platform::OsFamily::Other => {
+            format!("{base} Install FFmpeg and ensure it is available in PATH.")
+        }
     }
 }
 
@@ -171,7 +190,11 @@ pub struct InstallStep {
 
 impl InstallStep {
     pub fn display(&self) -> String {
-        let prefix = if self.requires_sudo && !platform::is_root() { "sudo " } else { "" };
+        let prefix = if self.requires_sudo && !platform::is_root() {
+            "sudo "
+        } else {
+            ""
+        };
         format!("{prefix}{}", self.command.join(" "))
     }
 }
@@ -229,11 +252,16 @@ pub fn install_plan() -> Result<Vec<InstallStep>, String> {
                 return Ok(vec![step(&["pacman", "-S", "--noconfirm", "ffmpeg"], true)]);
             }
             if platform::which("zypper").is_some() {
-                return Ok(vec![step(&["zypper", "--non-interactive", "install", "ffmpeg"], true)]);
+                return Ok(vec![step(
+                    &["zypper", "--non-interactive", "install", "ffmpeg"],
+                    true,
+                )]);
             }
             Err("No supported package manager was detected. Install FFmpeg manually for your distribution.".to_string())
         }
-        platform::OsFamily::Other => Err("Automatic FFmpeg installation is unsupported on this platform.".to_string()),
+        platform::OsFamily::Other => {
+            Err("Automatic FFmpeg installation is unsupported on this platform.".to_string())
+        }
     }
 }
 
@@ -242,7 +270,13 @@ pub fn plan_requires_password(plan: &[InstallStep]) -> bool {
     if !plan.iter().any(|step| step.requires_sudo) || platform::is_root() {
         return false;
     }
-    match Command::new("sudo").args(["-n", "true"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
+    match Command::new("sudo")
+        .args(["-n", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
         Ok(status) => !status.success(),
         Err(_) => true,
     }
@@ -262,7 +296,11 @@ pub fn validate_password(password: &str) -> Result<(), String> {
 }
 
 /// Runs one install step, streaming output lines to `log`.
-pub fn run_step(install_step: &InstallStep, password: Option<&str>, mut log: impl FnMut(String)) -> Result<String, String> {
+pub fn run_step(
+    install_step: &InstallStep,
+    password: Option<&str>,
+    mut log: impl FnMut(String),
+) -> Result<String, String> {
     if install_step.command.is_empty() {
         return Err("Install command was empty.".to_string());
     }
@@ -333,7 +371,10 @@ pub fn run_step(install_step: &InstallStep, password: Option<&str>, mut log: imp
 
     let status = child.wait().map_err(|err| err.to_string())?;
     if status.success() {
-        return Ok(output_lines.last().cloned().unwrap_or_else(|| "OK".to_string()));
+        return Ok(output_lines
+            .last()
+            .cloned()
+            .unwrap_or_else(|| "OK".to_string()));
     }
 
     let message = output_lines

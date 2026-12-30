@@ -43,7 +43,9 @@ pub fn allowed_roots() -> Vec<PathBuf> {
 
 pub fn is_within_allowed_roots(path: &Path) -> bool {
     let resolved = canonicalize_lossy(path);
-    allowed_roots().iter().any(|root| resolved.starts_with(root))
+    allowed_roots()
+        .iter()
+        .any(|root| resolved.starts_with(root))
 }
 
 /// Normalizes a download directory, falling back to `~/Downloads` when unusable.
@@ -106,7 +108,9 @@ pub fn format_bytes(num_bytes: Option<f64>) -> String {
 
 pub fn format_speed(bytes_per_second: Option<f64>) -> String {
     match bytes_per_second {
-        Some(value) if value.is_finite() && value > 0.0 => format!("{}/s", format_bytes(Some(value))),
+        Some(value) if value.is_finite() && value > 0.0 => {
+            format!("{}/s", format_bytes(Some(value)))
+        }
         _ => String::new(),
     }
 }

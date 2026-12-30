@@ -39,7 +39,11 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         ui.add_space(4.0);
 
         ui::labeled(ui, "Range", |ui| {
-            ui::text_field(ui, &mut app.playlist.range, "Examples: 1-5 or 1,3,7-10 (leave empty for all)");
+            ui::text_field(
+                ui,
+                &mut app.playlist.range,
+                "Examples: 1-5 or 1,3,7-10 (leave empty for all)",
+            );
         });
         ui.add_space(6.0);
 
@@ -50,7 +54,11 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             if app.playlist.loading {
                 ui.add(egui::Spinner::new().size(15.0));
             }
-            ui.label(RichText::new(&app.playlist.status).size(12.0).color(theme::text_muted(dark)));
+            ui.label(
+                RichText::new(&app.playlist.status)
+                    .size(12.0)
+                    .color(theme::text_muted(dark)),
+            );
         });
 
         ui.add_space(6.0);
@@ -72,7 +80,11 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                         for option in &options {
                             let label = match option.filesize {
                                 Some(size) => {
-                                    format!("{} ({})", option.label, format_bytes(Some(size as f64)))
+                                    format!(
+                                        "{} ({})",
+                                        option.label,
+                                        format_bytes(Some(size as f64))
+                                    )
                                 }
                                 None => option.label.clone(),
                             };
@@ -88,7 +100,11 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         });
 
         ui.add_space(4.0);
-        let response = ui::text_field(ui, &mut app.text.playlist_save_dir, "Playlist download folder");
+        let response = ui::text_field(
+            ui,
+            &mut app.text.playlist_save_dir,
+            "Playlist download folder",
+        );
         if response.changed() {
             app.state.playlist_save_directory = app.text.playlist_save_dir.trim().to_string();
         }
@@ -128,7 +144,10 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 .checkbox(&mut app.state.settings.skip_unavailable, "Skip unavailable")
                 .changed();
             changed |= ui
-                .checkbox(&mut app.state.settings.no_abort_on_error, "No abort on error")
+                .checkbox(
+                    &mut app.state.settings.no_abort_on_error,
+                    "No abort on error",
+                )
                 .changed();
 
             if changed {

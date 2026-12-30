@@ -1,14 +1,21 @@
 use std::path::{Path, PathBuf};
 
-use crate::app::{parse_optional_float, parse_positive_int, AppEvent, FolderPicker, LogKind, StreamNestApp};
+use crate::app::{
+    parse_optional_float, parse_positive_int, AppEvent, FolderPicker, LogKind, StreamNestApp,
+};
 use crate::services::downloader::{
     DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
 };
 use crate::services::ffmpeg::{self, InstallStep};
 use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo};
-use crate::state::{detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode, HistoryEntry, Settings};
+use crate::state::{
+    detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode,
+    HistoryEntry, Settings,
+};
 use crate::theme;
-use crate::utils::file_manager::{ensure_download_directory, format_eta, format_speed, resolve_download_directory};
+use crate::utils::file_manager::{
+    ensure_download_directory, format_eta, format_speed, resolve_download_directory,
+};
 use crate::utils::validators::is_valid_url;
 
 fn non_empty(value: &str) -> Option<String> {
@@ -54,7 +61,12 @@ impl StreamNestApp {
                 self.state.thumbnail_url = info.thumbnail;
                 self.media.is_playlist = info.is_playlist;
                 self.media.quality_options = info.options;
-                if !self.media.quality_options.iter().any(|option| option.value == self.state.quality) {
+                if !self
+                    .media
+                    .quality_options
+                    .iter()
+                    .any(|option| option.value == self.state.quality)
+                {
                     self.state.quality = "best".to_string();
                 }
                 self.update_estimated_size();
@@ -124,7 +136,10 @@ impl StreamNestApp {
                     self.playlist.entries.len(),
                     info.title
                 ));
-                self.show_toast(format!("Playlist loaded: {} item(s).", self.playlist.entries.len()), theme::SUCCESS);
+                self.show_toast(
+                    format!("Playlist loaded: {} item(s).", self.playlist.entries.len()),
+                    theme::SUCCESS,
+                );
             }
             Err(message) => {
                 self.set_playlist_status(format!("Playlist load failed: {message}"));
@@ -134,7 +149,12 @@ impl StreamNestApp {
     }
 
     pub fn select_all_playlist_items(&mut self) {
-        self.playlist.selected = self.playlist.entries.iter().map(|entry| entry.index).collect();
+        self.playlist.selected = self
+            .playlist
+            .entries
+            .iter()
+            .map(|entry| entry.index)
+            .collect();
         let count = self.playlist.selected.len();
         self.set_playlist_status(format!("Selected {count} item(s)."));
     }
@@ -266,7 +286,10 @@ impl StreamNestApp {
             self.set_playlist_status("Select at least one playlist item.");
             return;
         }
-        if let (Some(start), Some(end)) = (self.state.settings.playlist_start, self.state.settings.playlist_end) {
+        if let (Some(start), Some(end)) = (
+            self.state.settings.playlist_start,
+            self.state.settings.playlist_end,
+        ) {
             if start > end {
                 self.set_playlist_status("Playlist start index must be <= end index.");
                 return;
@@ -307,7 +330,10 @@ impl StreamNestApp {
             self.set_playlist_status("Queued behind the running download.");
         } else {
             self.playlist.live_status = "Starting playlist download...".to_string();
-            self.set_playlist_status(format!("Downloading {} selected item(s)...", self.playlist.selected.len()));
+            self.set_playlist_status(format!(
+                "Downloading {} selected item(s)...",
+                self.playlist.selected.len()
+            ));
         }
 
         let started = self.downloader.start(Job {
@@ -344,7 +370,9 @@ impl StreamNestApp {
 
     fn handle_progress(&mut self, context: DownloadContext, info: ProgressInfo) {
         let status_text = match info.status {
-            ProgressStatus::Downloading => format!("Downloading... {}%", (info.percent * 100.0) as i32),
+            ProgressStatus::Downloading => {
+                format!("Downloading... {}%", (info.percent * 100.0) as i32)
+            }
             ProgressStatus::Finished => "Processing downloaded media...".to_string(),
             ProgressStatus::Postprocessing => "Post-processing with FFmpeg...".to_string(),
         };
@@ -432,7 +460,10 @@ impl StreamNestApp {
             self.state.url.clone()
         };
         let title = if is_playlist {
-            format!("Playlist download ({} item(s))", self.playlist.selected.len())
+            format!(
+                "Playlist download ({} item(s))",
+                self.playlist.selected.len()
+            )
         } else if self.state.media_title.is_empty() {
             if url.is_empty() {
                 "Download".to_string()
@@ -500,8 +531,11 @@ impl StreamNestApp {
         } else {
             ffmpeg::install_hint()
         };
-        self.downloader
-            .set_ffmpeg_dir(info.bin_path.as_ref().and_then(|path| path.parent().map(PathBuf::from)));
+        self.downloader.set_ffmpeg_dir(
+            info.bin_path
+                .as_ref()
+                .and_then(|path| path.parent().map(PathBuf::from)),
+        );
     }
 
     pub fn recheck_ffmpeg(&mut self) {
@@ -605,10 +639,14 @@ impl StreamNestApp {
                     let _ = tx.send(AppEvent::FfmpegFinished(Err(error)));
                     return;
                 }
-                let _ = tx.send(AppEvent::FfmpegLog("Command finished successfully.".to_string()));
+                let _ = tx.send(AppEvent::FfmpegLog(
+                    "Command finished successfully.".to_string(),
+                ));
             }
 
-            let _ = tx.send(AppEvent::FfmpegFinished(Ok("Install commands finished.".to_string())));
+            let _ = tx.send(AppEvent::FfmpegFinished(Ok(
+                "Install commands finished.".to_string()
+            )));
         });
     }
 
@@ -774,7 +812,10 @@ impl StreamNestApp {
             self.state.playlist_save_directory = path_text.clone();
             self.text.playlist_save_dir = path_text;
             let message = if used_fallback {
-                format!("Cannot use '{requested}'. Using folder: {}", normalized.display())
+                format!(
+                    "Cannot use '{requested}'. Using folder: {}",
+                    normalized.display()
+                )
             } else {
                 "Playlist save folder updated.".to_string()
             };
@@ -783,7 +824,10 @@ impl StreamNestApp {
             self.state.save_directory = path_text.clone();
             self.text.save_dir = path_text;
             let message = if used_fallback {
-                format!("Cannot use '{requested}'. Using folder: {}", normalized.display())
+                format!(
+                    "Cannot use '{requested}'. Using folder: {}",
+                    normalized.display()
+                )
             } else {
                 "Save folder updated.".to_string()
             };

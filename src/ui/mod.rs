@@ -32,7 +32,12 @@ pub fn logo(ui: &mut egui::Ui, texture: Option<&egui::TextureHandle>, size: f32)
             ui.add(egui::Image::new((texture.id(), egui::vec2(size, size))));
         }
         None => {
-            ui.label(RichText::new("SN").size(size * 0.45).strong().color(theme::PRIMARY));
+            ui.label(
+                RichText::new("SN")
+                    .size(size * 0.45)
+                    .strong()
+                    .color(theme::PRIMARY),
+            );
         }
     }
 }
@@ -48,12 +53,20 @@ pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 pub fn header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     let dark = ui.visuals().dark_mode;
     ui.label(RichText::new(title).size(24.0).strong());
-    ui.label(RichText::new(subtitle).size(12.5).color(theme::text_muted(dark)));
+    ui.label(
+        RichText::new(subtitle)
+            .size(12.5)
+            .color(theme::text_muted(dark)),
+    );
 }
 
 pub fn muted(ui: &mut egui::Ui, text: &str) {
     let dark = ui.visuals().dark_mode;
-    ui.label(RichText::new(text).size(12.0).color(theme::text_muted(dark)));
+    ui.label(
+        RichText::new(text)
+            .size(12.0)
+            .color(theme::text_muted(dark)),
+    );
 }
 
 pub fn section(ui: &mut egui::Ui, label: &str) {
@@ -66,9 +79,15 @@ pub fn section(ui: &mut egui::Ui, label: &str) {
                 .strong()
                 .color(theme::text_muted(dark)),
         );
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(1.0), 1.0), egui::Sense::hover());
-        ui.painter()
-            .hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0_f32, theme::divider(dark)));
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width().max(1.0), 1.0),
+            egui::Sense::hover(),
+        );
+        ui.painter().hline(
+            rect.x_range(),
+            rect.center().y,
+            egui::Stroke::new(1.0_f32, theme::divider(dark)),
+        );
     });
     ui.add_space(2.0);
 }
@@ -76,7 +95,11 @@ pub fn section(ui: &mut egui::Ui, label: &str) {
 pub fn labeled(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let dark = ui.visuals().dark_mode;
     ui.vertical(|ui| {
-        ui.label(RichText::new(label).size(11.5).color(theme::text_muted(dark)));
+        ui.label(
+            RichText::new(label)
+                .size(11.5)
+                .color(theme::text_muted(dark)),
+        );
         add(ui);
     });
 }
@@ -91,7 +114,11 @@ pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
         .inner_margin(egui::Margin::symmetric(10.0, 6.0))
         .show(ui, |ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(label).size(9.5).color(theme::text_muted(dark)));
+                ui.label(
+                    RichText::new(label)
+                        .size(9.5)
+                        .color(theme::text_muted(dark)),
+                );
                 ui.label(RichText::new(value).size(12.5));
             });
         });
@@ -106,7 +133,11 @@ pub fn progress(ui: &mut egui::Ui, value: f32) {
 }
 
 pub fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let fill = if enabled { theme::PRIMARY } else { Color32::from_gray(120) };
+    let fill = if enabled {
+        theme::PRIMARY
+    } else {
+        Color32::from_gray(120)
+    };
     let button = egui::Button::new(RichText::new(label).size(13.5).color(Color32::WHITE))
         .fill(fill)
         .rounding(egui::Rounding::same(16.0))
@@ -115,7 +146,11 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
 }
 
 pub fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let color = if enabled { theme::SECONDARY } else { Color32::from_gray(120) };
+    let color = if enabled {
+        theme::SECONDARY
+    } else {
+        Color32::from_gray(120)
+    };
     let button = egui::Button::new(RichText::new(label).size(12.5).color(color))
         .fill(Color32::TRANSPARENT)
         .stroke(egui::Stroke::new(1.5_f32, color))

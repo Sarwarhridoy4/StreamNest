@@ -77,14 +77,21 @@ impl FormatExtractor {
 
         let mut command = self.ytdlp.command();
         command
-            .args(["--dump-single-json", "--skip-download", "--no-color", "--no-warnings"])
+            .args([
+                "--dump-single-json",
+                "--skip-download",
+                "--no-color",
+                "--no-warnings",
+            ])
             .args(extra)
             .arg(url)
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
             .stdout(Stdio::piped());
 
-        let output = command.output().map_err(|err| format!("Unable to start yt-dlp: {err}"))?;
+        let output = command
+            .output()
+            .map_err(|err| format!("Unable to start yt-dlp: {err}"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let detail = stderr
@@ -96,7 +103,8 @@ impl FormatExtractor {
             return Err(detail);
         }
 
-        serde_json::from_slice::<Value>(&output.stdout).map_err(|err| format!("Unable to parse yt-dlp metadata: {err}"))
+        serde_json::from_slice::<Value>(&output.stdout)
+            .map_err(|err| format!("Unable to parse yt-dlp metadata: {err}"))
     }
 
     pub fn extract(&self, url: &str) -> Result<MediaInfo, String> {
@@ -124,7 +132,11 @@ impl FormatExtractor {
         })
     }
 
-    pub fn extract_playlist(&self, url: &str, items_expr: Option<&str>) -> Result<PlaylistInfo, String> {
+    pub fn extract_playlist(
+        &self,
+        url: &str,
+        items_expr: Option<&str>,
+    ) -> Result<PlaylistInfo, String> {
         let mut extra: Vec<&str> = vec!["--flat-playlist"];
         if let Some(expr) = items_expr {
             if !expr.is_empty() {
@@ -134,7 +146,11 @@ impl FormatExtractor {
         }
 
         let info = self.dump_json(url, &extra)?;
-        let entries_json = info.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+        let entries_json = info
+            .get("entries")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
 
         let mut entries: Vec<PlaylistEntry> = Vec::new();
         let mut first_entry_source: Option<Value> = None;
@@ -198,7 +214,11 @@ impl FormatExtractor {
         let mut options = vec![QualityOption::best(), QualityOption::worst()];
         let mut height_to_size: Vec<(u32, u64)> = Vec::new();
 
-        let formats = info.get("formats").and_then(Value::as_array).cloned().unwrap_or_default();
+        let formats = info
+            .get("formats")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         for format in formats {
             let Some(object) = format.as_object() else {
                 continue;
@@ -206,7 +226,11 @@ impl FormatExtractor {
             if object.get("vcodec").and_then(Value::as_str) == Some("none") {
                 continue;
             }
-            let Some(height) = object.get("height").and_then(Value::as_u64).map(|value| value as u32) else {
+            let Some(height) = object
+                .get("height")
+                .and_then(Value::as_u64)
+                .map(|value| value as u32)
+            else {
                 continue;
             };
             if height < 144 {
@@ -217,7 +241,10 @@ impl FormatExtractor {
                 .and_then(Value::as_u64)
                 .or_else(|| object.get("filesize_approx").and_then(Value::as_u64));
 
-            match height_to_size.iter_mut().find(|(existing, _)| *existing == height) {
+            match height_to_size
+                .iter_mut()
+                .find(|(existing, _)| *existing == height)
+            {
                 Some((_, current)) => {
                     let candidate = filesize.unwrap_or(0);
                     if candidate > *current {
@@ -250,7 +277,12 @@ impl FormatExtractor {
         match quality {
             "worst" => "worst".to_string(),
             "best" => "bestvideo*+bestaudio/best".to_string(),
-            value if value.strip_prefix('h').map(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit())) == Some(true) => {
+            value
+                if value
+                    .strip_prefix('h')
+                    .map(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()))
+                    == Some(true) =>
+            {
                 let height: u32 = value.trim_start_matches('h').parse().unwrap_or(0);
                 format!(
                     "bestvideo[height<={height}]+bestaudio/best[height<={height}]/best[height<={height}]"
@@ -273,7 +305,8 @@ impl FormatExtractor {
                 continue;
             }
             if let Some((start_str, end_str)) = token.split_once('-') {
-                let invalid = || "Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string();
+                let invalid =
+                    || "Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string();
                 if !start_str.chars().all(|ch| ch.is_ascii_digit()) || start_str.is_empty() {
                     return Err(invalid());
                 }
@@ -288,11 +321,13 @@ impl FormatExtractor {
                 normalized.push(format!("{start}-{end}"));
             } else {
                 if !token.chars().all(|ch| ch.is_ascii_digit()) {
-                    return Err("Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string());
+                    return Err(
+                        "Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string()
+                    );
                 }
-                let value: u32 = token
-                    .parse()
-                    .map_err(|_| "Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string())?;
+                let value: u32 = token.parse().map_err(|_| {
+                    "Invalid playlist range. Use values like 1-5 or 2,4,8-10.".to_string()
+                })?;
                 if value == 0 {
                     return Err("Playlist range values must be positive.".to_string());
                 }
@@ -334,7 +369,10 @@ mod tests {
             FormatExtractor::resolve_format_selector("best", DownloadMode::Video),
             "bestvideo*+bestaudio/best"
         );
-        assert_eq!(FormatExtractor::resolve_format_selector("worst", DownloadMode::Video), "worst");
+        assert_eq!(
+            FormatExtractor::resolve_format_selector("worst", DownloadMode::Video),
+            "worst"
+        );
         assert_eq!(
             FormatExtractor::resolve_format_selector("h720", DownloadMode::Video),
             "bestvideo[height<=720]+bestaudio/best[height<=720]/best[height<=720]"
@@ -352,8 +390,14 @@ mod tests {
     #[test]
     fn normalizes_playlist_ranges() {
         assert_eq!(FormatExtractor::normalize_playlist_range("").unwrap(), "");
-        assert_eq!(FormatExtractor::normalize_playlist_range(" 1 - 5 ").unwrap(), "1-5");
-        assert_eq!(FormatExtractor::normalize_playlist_range("1,3,7-10").unwrap(), "1,3,7-10");
+        assert_eq!(
+            FormatExtractor::normalize_playlist_range(" 1 - 5 ").unwrap(),
+            "1-5"
+        );
+        assert_eq!(
+            FormatExtractor::normalize_playlist_range("1,3,7-10").unwrap(),
+            "1,3,7-10"
+        );
         assert!(FormatExtractor::normalize_playlist_range("5-1").is_err());
         assert!(FormatExtractor::normalize_playlist_range("a-b").is_err());
         assert!(FormatExtractor::normalize_playlist_range("0").is_err());

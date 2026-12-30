@@ -17,9 +17,11 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 ui.label(RichText::new("Welcome to StreamNest").size(28.0).strong());
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Download videos, audio, and playlist items with a clean tabbed workflow.")
-                        .size(13.0)
-                        .color(theme::text_muted(dark)),
+                    RichText::new(
+                        "Download videos, audio, and playlist items with a clean tabbed workflow.",
+                    )
+                    .size(13.0)
+                    .color(theme::text_muted(dark)),
                 );
                 ui.add_space(12.0);
                 ui.label(
@@ -59,9 +61,18 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         ui::centered(ui, 760.0, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (title, detail) in [
-                    ("Single downloads", "Video (MP4) and audio (MP3) with quality selection"),
-                    ("Playlists", "Range selection, per-item picking, sequential queue"),
-                    ("Encrypted local data", "Fernet encrypted history and settings"),
+                    (
+                        "Single downloads",
+                        "Video (MP4) and audio (MP3) with quality selection",
+                    ),
+                    (
+                        "Playlists",
+                        "Range selection, per-item picking, sequential queue",
+                    ),
+                    (
+                        "Encrypted local data",
+                        "Fernet encrypted history and settings",
+                    ),
                 ] {
                     let dark = ui.visuals().dark_mode;
                     egui::Frame::none()
@@ -72,7 +83,11 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                         .show(ui, |ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(title).size(12.5).strong());
-                                ui.label(RichText::new(detail).size(11.0).color(theme::text_muted(dark)));
+                                ui.label(
+                                    RichText::new(detail)
+                                        .size(11.0)
+                                        .color(theme::text_muted(dark)),
+                                );
                             });
                         });
                 }

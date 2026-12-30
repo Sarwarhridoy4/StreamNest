@@ -86,7 +86,11 @@ pub fn success_or_error(is_error: bool) -> Color32 {
 
 /// Applies the app palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, dark: bool) {
-    let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
 
     visuals.panel_fill = background(dark);
     visuals.window_fill = card(dark);

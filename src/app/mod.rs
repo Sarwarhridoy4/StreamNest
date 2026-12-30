@@ -8,15 +8,17 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, RichText};
 
 use crate::services::downloader::{DownloadEvent, DownloaderService};
-use std::sync::mpsc::Receiver as DownloadReceiver;
 use crate::services::ffmpeg::{self, FfmpegInfo, InstallStep};
-use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistEntry, PlaylistInfo, QualityOption};
+use crate::services::format_extractor::{
+    FormatExtractor, MediaInfo, PlaylistEntry, PlaylistInfo, QualityOption,
+};
 use crate::services::ytdlp::YtDlp;
 use crate::state::{AppState, HistoryEntry, ThemeMode};
 use crate::theme;
 use crate::ui;
 use crate::utils::history_store::HistoryStore;
 use crate::utils::settings_store::SettingsStore;
+use std::sync::mpsc::Receiver as DownloadReceiver;
 
 pub const SPLASH_DURATION: Duration = Duration::from_millis(1500);
 pub const SETTINGS_DEBOUNCE_SECONDS: f64 = 0.6;
@@ -31,7 +33,13 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Single, Tab::Playlist, Tab::History, Tab::About, Tab::Settings];
+    pub const ALL: [Tab; 5] = [
+        Tab::Single,
+        Tab::Playlist,
+        Tab::History,
+        Tab::About,
+        Tab::Settings,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -327,7 +335,10 @@ impl StreamNestApp {
                 hint,
                 supported: ffmpeg::supports_auto_install(),
                 running: false,
-                version: ffmpeg_info.version.as_ref().map(|version| version.to_string()),
+                version: ffmpeg_info
+                    .version
+                    .as_ref()
+                    .map(|version| version.to_string()),
                 notice_shown: false,
             },
             theme_mode: ThemeMode::System,
@@ -420,7 +431,10 @@ impl StreamNestApp {
             .iter()
             .find(|option| option.value == self.state.quality);
         self.state.estimated_size_text = match selected.and_then(|option| option.filesize) {
-            Some(size) => format!("Estimated size: {}", crate::utils::file_manager::format_bytes(Some(size as f64))),
+            Some(size) => format!(
+                "Estimated size: {}",
+                crate::utils::file_manager::format_bytes(Some(size as f64))
+            ),
             None => "Estimated size: Unknown".to_string(),
         };
     }
@@ -435,8 +449,12 @@ impl StreamNestApp {
                 AppEvent::YtdlpVersion(version) => {
                     self.ytdlp_version = version.clone().unwrap_or_default();
                     match version {
-                        Some(version) => self.push_ytdlp_log(format!("yt-dlp version {version} loaded successfully.")),
-                        None => self.push_ytdlp_log("yt-dlp was not found. Install it with `pip install -U yt-dlp`."),
+                        Some(version) => self.push_ytdlp_log(format!(
+                            "yt-dlp version {version} loaded successfully."
+                        )),
+                        None => self.push_ytdlp_log(
+                            "yt-dlp was not found. Install it with `pip install -U yt-dlp`.",
+                        ),
                     }
                 }
                 AppEvent::YtdlpUpdated(result) => {
@@ -535,7 +553,11 @@ impl StreamNestApp {
                         ui.add_space(2.0);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(&version_text).size(11.0).color(theme::text_muted(dark)));
+                        ui.label(
+                            RichText::new(&version_text)
+                                .size(11.0)
+                                .color(theme::text_muted(dark)),
+                        );
                     });
                 });
             });
@@ -592,7 +614,11 @@ impl StreamNestApp {
                         .rounding(egui::Rounding::same(10.0))
                         .inner_margin(egui::Margin::symmetric(14.0, 8.0))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(&toast.text).color(egui::Color32::WHITE).size(13.0));
+                            ui.label(
+                                RichText::new(&toast.text)
+                                    .color(egui::Color32::WHITE)
+                                    .size(13.0),
+                            );
                         });
                     ui.add_space(4.0);
                 }
@@ -656,7 +682,10 @@ pub fn parse_optional_float(value: &str) -> Option<f64> {
     if trimmed.is_empty() {
         return None;
     }
-    trimmed.parse::<f64>().ok().filter(|number| number.is_finite())
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
 }
 
 pub fn parse_positive_int(value: &str) -> Option<u32> {

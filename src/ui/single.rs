@@ -94,15 +94,21 @@ fn source_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(&app.state.media_title).size(15.0).strong());
             if app.media.is_playlist {
                 ui.label(
-                    RichText::new("Detected a playlist. Use the Playlist tab to pick individual items.")
-                        .size(11.0)
-                        .color(theme::WARNING),
+                    RichText::new(
+                        "Detected a playlist. Use the Playlist tab to pick individual items.",
+                    )
+                    .size(11.0)
+                    .color(theme::WARNING),
                 );
             }
             if !app.state.thumbnail_url.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui::muted(ui, "Thumbnail URL:");
-                    ui.label(RichText::new(&app.state.thumbnail_url).size(11.0).monospace());
+                    ui.label(
+                        RichText::new(&app.state.thumbnail_url)
+                            .size(11.0)
+                            .monospace(),
+                    );
                     let thumbnail = app.state.thumbnail_url.clone();
                     if ui.small_button("Open").clicked() {
                         crate::app::actions::open_url_logged(app, &thumbnail);
@@ -151,7 +157,11 @@ fn options_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                         for option in &options {
                             let label = match option.filesize {
                                 Some(size) => {
-                                    format!("{} ({})", option.label, format_bytes(Some(size as f64)))
+                                    format!(
+                                        "{} ({})",
+                                        option.label,
+                                        format_bytes(Some(size as f64))
+                                    )
                                 }
                                 None => option.label.clone(),
                             };
@@ -203,8 +213,16 @@ fn progress_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         ui.add_space(4.0);
 
         ui.horizontal_wrapped(|ui| {
-            let status_color = if app.state.is_downloading { theme::INFO } else { theme::text_muted(dark) };
-            ui.label(RichText::new(&app.state.status_text).size(12.5).color(status_color));
+            let status_color = if app.state.is_downloading {
+                theme::INFO
+            } else {
+                theme::text_muted(dark)
+            };
+            ui.label(
+                RichText::new(&app.state.status_text)
+                    .size(12.5)
+                    .color(status_color),
+            );
             if app.downloader.queue_size() > 0 {
                 ui.label(
                     RichText::new(format!("({} queued)", app.downloader.queue_size()))

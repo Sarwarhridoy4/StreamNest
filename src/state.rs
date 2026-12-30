@@ -162,7 +162,12 @@ pub fn new_entry_id() -> String {
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
     let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{:x}{:04x}{:04x}", nanos, std::process::id() & 0xffff, sequence & 0xffff)
+    format!(
+        "{:x}{:04x}{:04x}",
+        nanos,
+        std::process::id() & 0xffff,
+        sequence & 0xffff
+    )
 }
 
 /// Every persistable yt-dlp option, encrypted at rest.
@@ -274,7 +279,9 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        let default_dir = ensure_download_directory(None).to_string_lossy().to_string();
+        let default_dir = ensure_download_directory(None)
+            .to_string_lossy()
+            .to_string();
         Self {
             url: String::new(),
             mode: DownloadMode::Video,
@@ -331,9 +338,15 @@ mod tests {
 
     #[test]
     fn detects_platform_labels() {
-        assert_eq!(detect_platform_label("https://www.youtube.com/watch?v=1"), "YouTube");
+        assert_eq!(
+            detect_platform_label("https://www.youtube.com/watch?v=1"),
+            "YouTube"
+        );
         assert_eq!(detect_platform_label("https://youtu.be/abc"), "YouTube");
-        assert_eq!(detect_platform_label("https://www.instagram.com/reel/abc"), "Instagram");
+        assert_eq!(
+            detect_platform_label("https://www.instagram.com/reel/abc"),
+            "Instagram"
+        );
         assert_eq!(detect_platform_label("https://vimeo.com/123"), "VIMEO");
         assert_eq!(detect_platform_label("not a url"), "Unknown");
     }
