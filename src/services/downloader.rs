@@ -521,7 +521,7 @@ struct Inner {
 struct Shared {
     tx: Sender<DownloadEvent>,
     inner: Mutex<Inner>,
-    ytdlp: YtDlp,
+    ytdlp: Mutex<YtDlp>,
     ffmpeg_dir: Mutex<Option<PathBuf>>,
     cancel: AtomicBool,
 }
@@ -543,7 +543,7 @@ impl DownloaderService {
                     child: None,
                     queue: VecDeque::new(),
                 }),
-                ytdlp,
+                ytdlp: Mutex::new(ytdlp),
                 ffmpeg_dir: Mutex::new(ffmpeg_dir),
                 cancel: AtomicBool::new(false),
             }),
@@ -565,6 +565,13 @@ impl DownloaderService {
             .lock()
             .map(|inner| inner.queue.len())
             .unwrap_or(0)
+    }
+
+    /// Points the queue at a freshly located yt-dlp binary.
+    pub fn set_ytdlp(&self, ytdlp: YtDlp) {
+        if let Ok(mut slot) = self.shared.ytdlp.lock() {
+            *slot = ytdlp;
+        }
     }
 
     pub fn set_ffmpeg_dir(&self, dir: Option<PathBuf>) {
@@ -670,14 +677,18 @@ fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Res
         job.request.url
     )));
 
-    if !shared.ytdlp.is_available() {
-        return Err(shared.ytdlp.missing_message());
+    let ytdlp = match shared.ytdlp.lock() {
+        Ok(slot) => slot.clone(),
+        Err(_) => return Err("yt-dlp configuration was poisoned".to_string()),
+    };
+    if !ytdlp.is_available() {
+        return Err(ytdlp.missing_message());
     }
 
     let ffmpeg_dir = shared.ffmpeg_dir.lock().ok().and_then(|slot| slot.clone());
     let args = job.request.build_args(ffmpeg_dir.as_deref());
 
-    let mut command = shared.ytdlp.command();
+    let mut command = ytdlp.command();
     command
         .args(&args)
         .stdin(Stdio::null())

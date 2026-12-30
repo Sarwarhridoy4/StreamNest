@@ -139,7 +139,7 @@ Fernet(token)  ──  key file  .history.key / .settings.key   (mode 0o600)
                    override  STREAMNEST_HISTORY_KEY / STREAMNEST_SETTINGS_KEY
 ```
 
-`Settings` serde names match the legacy Python keys (`subtitles_enabled`, `rate_limit`, `sleep_interval`, …),
+`Settings` serde names (`subtitles_enabled`, `rate_limit`, `sleep_interval`, …) are the stable on-disk contract,
 so existing encrypted files load unchanged.
 
 ---
@@ -242,15 +242,16 @@ password rules, encrypted round-trip) so they run without a display, network, yt
 
 ---
 
-## 10. Legacy comparison
+## 10. Distribution
 
-| Concern | Python (v2.1.0) | Rust (v3.0.0) |
+| Package | Built by | Contents |
 | --- | --- | --- |
-| GUI | Flet (Flutter) | egui/eframe |
-| Engine access | `import yt_dlp` in-process | `yt-dlp` CLI with progress templates |
-| Progress | Python progress hooks | stdout template parsing |
-| Threading | `threading.Thread` + callbacks | worker threads + mpsc channels |
-| History/settings | `cryptography.fernet` | `fernet` crate, same file format |
-| Distribution | `flet build`, .deb/.AppImage | `cargo build --release`, tar.gz |
+| `.AppImage` | `packaging/build_appimage.sh` + `appimagetool` | single portable file, `AppRun` launcher, desktop entry, hicolor icon |
+| `.deb` | `packaging/build_deb.sh` + `dpkg-deb` | `/usr/bin/streamnest`, desktop entry, icons, copyright |
+| `.rpm` | `packaging/streamnest.spec` + `rpmbuild` | same layout under `/usr` |
+| `.msi` | `packaging/wix/main.wxs` + WiX (`candle`/`light`) | `%ProgramFiles%\StreamNest\streamnest.exe`, Start-menu shortcut, ARP entry |
 
-The Python tree remains in `legacy-python/` for reference and its data files stay compatible.
+All four are produced by `.github/workflows/release.yml` on a `v*` tag push and attached to the GitHub
+release by a single publish job. Nothing in the build or runtime path requires a Python interpreter: the
+app shells out to the standalone `yt-dlp` executable (`services/ytdlp.rs` locates it on `PATH`, honours
+`STREAMNEST_YTDLP`, and otherwise downloads the official build into `<state dir>/tools/`).

@@ -1,6 +1,6 @@
 # StreamNest features
 
-Status of yt-dlp capabilities in the Rust implementation (v3.0.0).
+Status of yt-dlp capabilities in the pure-Rust implementation (v3.1.0).
 ✅ implemented · ⬜ planned
 
 ## Downloads

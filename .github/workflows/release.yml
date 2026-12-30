@@ -100,6 +100,13 @@ jobs:
           find build/rpm/RPMS -name '*.rpm' -exec cp {} dist/ \;
           ls -l dist | tee -a build.log
 
+      - name: Build Debian package
+        run: |
+          set -o pipefail
+          chmod +x packaging/build_deb.sh
+          ./packaging/build_deb.sh "${{ steps.ver.outputs.version }}" amd64 2>&1 | tee -a build.log
+          dpkg-deb --info dist/*.deb | tee -a build.log
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -107,6 +114,7 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.rpm
+            dist/*.deb
           retention-days: 14
 
       - name: Publish build log

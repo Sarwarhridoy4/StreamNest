@@ -43,7 +43,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     .clone()
                     .unwrap_or_else(|| "not detected".to_string());
                 ui::muted(ui, &format!("FFmpeg: {ffmpeg_version}"));
-                if ui::secondary_button(ui, "Update yt-dlp", true) {
+                if ui::secondary_button(ui, "Install / update yt-dlp", true) {
                     app.update_ytdlp();
                 }
             });

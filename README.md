@@ -9,10 +9,11 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.0.0
+- **Version:** 3.1.0
 
-> **Rust rewrite.** Version 3.0.0 replaces the original Python/Flet implementation with a single native
-> Rust binary. The complete Python implementation is preserved under [`legacy-python/`](legacy-python/README.md).
+> **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
+> no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
+> (which ships as a self-contained binary) and `ffmpeg`.
 
 ---
 
@@ -37,7 +38,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Dependency | Why |
 | --- | --- |
 | Rust 1.76+ (`cargo`) | Building the app |
-| [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) | Download engine (found on `PATH`, or set `STREAMNEST_YTDLP`) |
+| [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) standalone binary | Download engine (found on `PATH`, downloaded by the app, or set `STREAMNEST_YTDLP`) |
 | [`ffmpeg`](https://ffmpeg.org/) | Merge/remux, MP3 extraction, subtitle/thumbnail embedding |
 
 Linux additionally needs the usual desktop build libraries for `winit`/`glutin`:
@@ -60,11 +61,27 @@ cargo run --release
 
 The binary is written to `target/release/streamnest`.
 
+### Prebuilt packages
+
+Every tagged release ships four self-contained packages (no Python required):
+
+| Platform | File | Install |
+| --- | --- | --- |
+| Linux (portable) | `streamnest-<version>-x86_64.AppImage` | `chmod +x` and run |
+| Debian / Ubuntu | `streamnest_<version>_amd64.deb` | `sudo apt install ./streamnest_<version>_amd64.deb` |
+| Fedora / RHEL / openSUSE | `streamnest-<version>-1.x86_64.rpm` | `sudo dnf install ./streamnest-<version>-1.x86_64.rpm` |
+| Windows 10/11 (x64) | `streamnest-<version>-x86_64.msi` | double-click |
+
 ### Install yt-dlp / FFmpeg
 
 ```bash
-# yt-dlp
-pip install -U yt-dlp        # or: pipx install yt-dlp / download the release binary
+# yt-dlp - standalone binary, no Python required
+# Linux / macOS
+curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o ~/.local/bin/yt-dlp
+chmod +x ~/.local/bin/yt-dlp
+# Windows (PowerShell)
+#   iwr https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile yt-dlp.exe
+# or simply press "Install / update yt-dlp" in Settings and StreamNest downloads it for you
 
 # FFmpeg (Linux)
 sudo apt install ffmpeg
@@ -156,7 +173,6 @@ StreamNest/
 │       ├── history_store.rs    # Encrypted history persistence
 │       └── settings_store.rs   # Encrypted settings persistence
 ├── assets/                     # App icons (embedded at compile time)
-├── legacy-python/              # Original Python/Flet implementation (reference)
 └── .github/workflows/ci.yml    # fmt, clippy, tests, packaging
 ```
 

@@ -452,14 +452,16 @@ impl StreamNestApp {
                         Some(version) => self.push_ytdlp_log(format!(
                             "yt-dlp version {version} loaded successfully."
                         )),
-                        None => self.push_ytdlp_log(
-                            "yt-dlp was not found. Install it with `pip install -U yt-dlp`.",
-                        ),
+                        None => self.push_ytdlp_log(format!(
+                            "yt-dlp was not found. Download the standalone binary from {} or use Settings -> Install / update yt-dlp.",
+                            crate::services::ytdlp::YtDlp::download_url()
+                        )),
                     }
                 }
                 AppEvent::YtdlpUpdated(result) => {
                     match result {
                         Ok(message) => {
+                            self.reload_ytdlp();
                             self.set_status(message);
                             self.show_toast("yt-dlp updated successfully.", theme::SUCCESS);
                         }

@@ -43,7 +43,8 @@ cat > "$DIST_DIR/${PKG_NAME}/README.txt" <<'NOTES'
 StreamNest — media downloader (Rust + egui + yt-dlp)
 
 Runtime requirements:
-  * yt-dlp  (install with: pip install -U yt-dlp, or set STREAMNEST_YTDLP)
+  * yt-dlp  (standalone binary: https://github.com/yt-dlp/yt-dlp/releases — or use
+             Settings -> Install / update yt-dlp inside the app)
   * ffmpeg  (required for merging, MP3 extraction and embedding)
 
 Install:

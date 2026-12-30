@@ -4,13 +4,6 @@
 /build
 **/*.rs.bk
 
-# Legacy Python artifacts
-__pycache__/
-*.py[cod]
-.venv/
-legacy-python/build/
-legacy-python/dist/
-
 # Editors / OS
 .idea/
 .vscode/

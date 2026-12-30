@@ -7,6 +7,7 @@ use crate::services::downloader::{
     DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
 };
 use crate::services::ffmpeg::{self, InstallStep};
+use crate::services::ytdlp::YtDlp;
 use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo};
 use crate::state::{
     detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode,
@@ -677,13 +678,25 @@ impl StreamNestApp {
     // ----------------------------------------------------------------- yt-dlp
 
     pub fn update_ytdlp(&mut self) {
-        self.set_status("Updating yt-dlp...");
+        self.set_status("Installing or updating yt-dlp...");
         let ytdlp = self.ytdlp.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let result = ytdlp.update();
             let _ = tx.send(AppEvent::YtdlpUpdated(result));
         });
+    }
+
+    /// Re-locates yt-dlp after an install/update and hands it to every worker.
+    pub fn reload_ytdlp(&mut self) {
+        let located = YtDlp::locate();
+        if !located.is_available() {
+            return;
+        }
+        self.ytdlp_version = located.version().unwrap_or_default();
+        self.downloader.set_ytdlp(located.clone());
+        self.extractor.set_ytdlp(located.clone());
+        self.ytdlp = located;
     }
 
     // --------------------------------------------------------------- settings

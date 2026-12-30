@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.1.0] - 2026-12-30
+
+### Changed — 100% Python-free
+- The Python/Flet tree (`legacy-python/`) has been removed; the repository now contains only Rust,
+  shell packaging scripts and documentation.
+- yt-dlp is installed and upgraded without any interpreter: the app self-updates the standalone binary
+  (`yt-dlp -U`), falls back to the platform package manager (`winget`, `scoop`, `brew`, `apt-get`, `dnf`,
+  `yum`, `pacman`, `zypper`) and, as a last resort, downloads the official standalone binary
+  (`yt-dlp` / `yt-dlp.exe` / `yt-dlp_macos`) into `<state dir>/tools/`.
+- `services/ytdlp.rs` now also finds that managed binary, and every worker (queue + format extractor)
+  is re-pointed at the newly installed binary after an install/update.
+- Settings button renamed to **Install / update yt-dlp**; missing-binary messages point at the standalone
+  release download instead of `pip`.
+
+### Added
+- Debian package: `packaging/build_deb.sh` builds `streamnest_<version>_amd64.deb` (binary, desktop entry,
+  512/256 px icons, copyright, `Recommends: yt-dlp, ffmpeg`); the release workflow now publishes
+  AppImage + `.deb` + `.rpm` + `.msi` for every tag.
+
+### Removed
+- Python-free follow-up: `__pycache__`/`.venv` ignores, the Dependabot `pip` ecosystem entry and every
+  Python reference in the docs.
+
+---
+
 ## [3.0.0] - 2026-12-30
 
 ### Changed — full Rust rewrite
@@ -18,13 +43,13 @@ All notable changes to this project are documented in this file.
   `download_history.enc` / `settings.enc` files load unchanged.
 - New: sequential download queue with per-event context (single vs playlist), toast notifications,
   in-app folder browser (no native dialog dependency), FFmpeg/yt-dlp log windows with copy-to-clipboard.
-- Packaging: `scripts/build_linux_packages.sh` now builds the Rust release binary, a `.desktop` entry
+- Packaging: `scripts/build_linux_packages.sh` builds the Rust release binary, a `.desktop` entry
   and a `.tar.gz` archive.
 - CI: GitHub Actions runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` and the packaging script.
 
 ### Moved
-- The complete Python/Flet implementation (v2.1.0) now lives in `legacy-python/`, together with its
-  Flet build instructions, tests and UI screenshots.
+- The Python/Flet implementation (v2.1.0) was kept alongside the rewrite during the port and has since
+  been removed in 3.1.0; the app no longer ships or references any Python code.
 
 ### Security
 - URL validation ported: rejects non-HTTP(S) schemes, embedded credentials, `localhost`/`.local`,

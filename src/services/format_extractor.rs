@@ -68,6 +68,11 @@ impl FormatExtractor {
         Self { ytdlp }
     }
 
+    /// Points the extractor at a freshly located yt-dlp binary.
+    pub fn set_ytdlp(&mut self, ytdlp: YtDlp) {
+        self.ytdlp = ytdlp;
+    }
+
     fn dump_json(&self, url: &str, extra: &[&str]) -> Result<Value, String> {
         if !self.ytdlp.is_available() {
             return Err(self.ytdlp.missing_message());

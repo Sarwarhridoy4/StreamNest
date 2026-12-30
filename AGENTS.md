@@ -9,11 +9,13 @@ guided FFmpeg installation, Fernet-encrypted history/settings, and System/Dark/L
 
 **Author:** Sarwar Hossain (Sarwarhridoy4)
 **Repo:** https://github.com/Sarwarhridoy4/StreamNest
-**Current version:** 3.0.0
+**Current version:** 3.1.0
 **MSRV:** Rust 1.76
 
-The original Python/Flet implementation (v2.1.0) is preserved read-only under `legacy-python/`.
-It is reference material — do not add features there.
+The project is **100% Rust**: no Python code, no Python interpreter dependency, no interpreter-based
+package management. The only external tools are the standalone `yt-dlp` binary and `ffmpeg`. Do not add
+Python (or any interpreter-based) dependencies; if yt-dlp is missing, the app downloads the official
+standalone binary into `<state dir>/tools/`.
 
 ---
 
@@ -30,14 +32,14 @@ StreamNest/
 │   ├── services/downloader.rs  # DownloadRequest → argv, worker thread, queue, cancel, progress parser
 │   ├── services/format_extractor.rs
 │   ├── services/ffmpeg.rs      # detection, version, install plan, sudo execution
-│   ├── services/ytdlp.rs       # discovery, --version, update
+│   ├── services/ytdlp.rs       # discovery, --version, self-update + standalone download
 │   ├── state.rs                # AppState, Settings, HistoryEntry, DownloadMode/Context, ThemeMode
 │   ├── theme.rs                # palette + egui Visuals + card frame
 │   ├── platform.rs             # OS family, which(), open folder/URL
 │   └── utils/                  # validators, file_manager, secure_store, history_store, settings_store
 ├── assets/                     # icons (embedded with include_bytes!)
-├── legacy-python/              # original Python implementation + its docs/screenshots
-└── .github/workflows/ci.yml    # fmt / clippy / test / package
+├── packaging/                  # desktop entry, AppImage/deb scripts, RPM spec, WiX source
+└── .github/workflows/          # ci.yml (fmt/clippy/test) + release.yml (AppImage, deb, rpm, msi)
 ```
 
 ---
@@ -63,8 +65,8 @@ main.rs ──► StreamNestApp (app/mod.rs)
 - **No shells.** Always build `Vec<String>` argv and use `Command`. Never concatenate command strings.
 - **Security first.** All user URLs go through `utils::validators::is_valid_url`; all save paths go
   through `utils::file_manager::resolve_download_directory`; every persisted byte is Fernet-encrypted.
-- **Settings are typed.** `state::Settings` is the single source of truth and its serde field names match
-  the legacy Python keys, so old encrypted settings keep working.
+- **Settings are typed.** `state::Settings` is the single source of truth; its serde field names are the
+  stable on-disk contract and must not be renamed without a migration.
 
 ---
 
@@ -132,7 +134,7 @@ windows, or depend on `yt-dlp`/`ffmpeg` being installed. Cover:
 - Default branch: `production`
 - Branch feature work from the current work branch; open PRs against `production`
 - Do not commit unless the user asks
-- Keep `legacy-python/` history intact (no forced rewrites)
+- Releases are cut by pushing a `v*` tag; the release workflow builds every package
 
 ---
 
