@@ -1,9 +1,14 @@
 
-# Linux Build Instructions for StreamNest
+# Linux Build Instructions for StreamNest (legacy Python build)
+
+> **Archived (v2.1.0).** This document describes packaging the historical Python/Flet build that now lives
+> in `legacy-python/`. The shipped StreamNest is a Rust binary — build and package it with
+> `./scripts/build_linux_packages.sh` and see [`../INSTRUCTION.md`](../INSTRUCTION.md).
 
 This document provides detailed instructions to build the StreamNest Media Downloader as a Linux executable using Flet.
 
-For general installation and usage instructions, see [INSTRUCTION.md](INSTRUCTION.md). For system architecture, see [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md).
+For running the legacy app see [`README.md`](README.md); for the current Rust implementation see
+[`../README.md`](../README.md) and [`../SYSTEM_OVERVIEW.md`](../SYSTEM_OVERVIEW.md).
 
 ## Prerequisites
 

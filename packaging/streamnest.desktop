@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=StreamNest
+Comment=Media downloader powered by yt-dlp
+Exec=streamnest
+Icon=streamnest
+Terminal=false
+Categories=AudioVideo;Network;
+Keywords=download;video;audio;playlist;yt-dlp;
+StartupWMClass=streamnest

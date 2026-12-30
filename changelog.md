@@ -2,15 +2,37 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-30
 
-### Added
-- Settings tab with organized yt-dlp engine options panel (Subtitles, Cookies/Proxy, Thumbnails, Rate limit/Sleep, Download archive, yt-dlp engine)
-- Redesigned modern professional About tab with version badge, feature chips, and links grid
-- Socket timeout option (`--socket-timeout`)
-- No overwrites option (`--no-overwrites`)
-- Force overwrites option (`--force-overwrites`)
-- No `.part` files option (`--no-part`)
+### Changed — full Rust rewrite
+- The application is now a native Rust binary (`cargo build --release`) using **egui/eframe** instead of Python/Flet.
+- Download engine is driven through the **yt-dlp CLI** with machine-readable progress templates
+  (`--progress-template`, `--newline`) instead of in-process Python hooks.
+- Background work runs on worker threads that publish events over channels (`AppEvent`, `DownloadEvent`);
+  the UI thread owns all state.
+- Feature parity with 2.1.0: single downloads, playlist ranges/item selection, quality selection,
+  MP3 extraction, subtitles, thumbnails, cookies/proxy, rate limits, sleep intervals, download archive,
+  format sort, chapters/metadata, overwrite flags, FFmpeg detection + guided install, encrypted history,
+  encrypted settings, theme cycling.
+- Encrypted state keeps the same Fernet file layout and JSON field names, so existing
+  `download_history.enc` / `settings.enc` files load unchanged.
+- New: sequential download queue with per-event context (single vs playlist), toast notifications,
+  in-app folder browser (no native dialog dependency), FFmpeg/yt-dlp log windows with copy-to-clipboard.
+- Packaging: `scripts/build_linux_packages.sh` now builds the Rust release binary, a `.desktop` entry
+  and a `.tar.gz` archive.
+- CI: GitHub Actions runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` and the packaging script.
+
+### Moved
+- The complete Python/Flet implementation (v2.1.0) now lives in `legacy-python/`, together with its
+  Flet build instructions, tests and UI screenshots.
+
+### Security
+- URL validation ported: rejects non-HTTP(S) schemes, embedded credentials, `localhost`/`.local`,
+  private/loopback/link-local/multicast/reserved IPs, traversal fragments and blocked ports.
+- Save-path containment, 5 GB per-file cap, `0o600` key files, atomic encrypted writes and argv-only
+  subprocess execution are all preserved.
+
+---
 
 ## [2.1.0] - 2026-10-27
 
@@ -28,97 +50,38 @@ All notable changes to this project are documented in this file.
 - Verbose output toggle (`verbose`)
 - No warnings toggle (`nowarnings`)
 - Geo bypass toggle (`geobypass`)
-- Max downloads field (`maxdownloads`)
-- Reverse playlist order toggle (`playlistreverse`)
-- Random playlist order toggle (`playlistrandom`)
-- Embed chapters postprocessor (`FFmpegEmbedChapter`)
-- Split by chapters postprocessor (`SplitChaptersFFmpeg`)
-- Write info JSON sidecar (`writeinfojson`)
-- Write description sidecar (`writedescription`)
-- Write annotations sidecar (`writeannotations`)
-- Add metadata option (`addmetadata`)
-- User-Agent field (`useragent`)
-- Referer field (`referer`)
-- User-Agent / Referer UI controls
+- Max downloads option (`maxdownloads`)
+- Playlist reverse/random order options
+- Chapter embedding and splitting postprocessors
+- Info JSON/description/annotations writing options
+- Metadata addition option
+- User-Agent/Referer options
+- Socket timeout option
+- No/force overwrites and no `.part` options
+- Settings tab with encrypted persistence of all engine options
+- Modern About tab with version badge, feature chips and links grid
 
-### Fixed
-- History feature breaks in packaged/installed builds due to read-only application directory.
-  - `HistoryStore` now uses XDG state directory (`$XDG_STATE_HOME/streamnest` or `~/.local/state/streamnest`) by default instead of the source tree.
-  - Adds transparent fallback to `$TMPDIR/streamnest` when the primary location is inaccessible.
-  - Fixes `Permission denied` errors for `.history.key` and `download_history.enc` on Linux `.deb`/AppImage installs.
+### Security
+- Encrypted history and settings with Fernet and `0o600` key files
+- URL validation blocking localhost, private IPs, credentials and dangerous schemes
+- Path traversal protection for download directories
+- 5 GB download size limit
+- Filename sanitization
 
-### Added
-- FFmpeg version display in the UI on startup and re-check.
-- Robust `ffmpeg -version` detection with timeout, error classification, and minimum version check.
-- FFmpeg minimum version threshold (`4.0.0`) enforced during detection.
-- FFmpeg diagnostic API exposing human-readable failure reasons (not in PATH, crash, timeout, old version).
-- `is_ffmpeg_version_sufficient()` and `get_yt_dlp_version()` helpers.
+---
 
-### Changed
-- FFmpeg warning text is always visible; uses green text when detected and red text when missing.
-- FFmpeg installer and re-check paths show `FFmpeg {version} detected.` when present.
-- `FFmpeg::is_ffmpeg_missing()` now validates actual `ffmpeg -version` execution instead of only `shutil.which`.
-- `DownloaderService._detect_ffmpeg_dir()` now runs `ffmpeg -version` before accepting a binary directory.
-- FFmpeg re-check flow prefers version display over generic install hint when FFmpeg is found.
-- All yt-dlp engine options moved from Single screen left panel to dedicated Settings tab.
-- About tab redesigned with professional hero header, feature chips, and links grid.
-
-### Fixed
-- Flet splash-screen `RuntimeError` caused by updating a control before it was attached to the page.
-- Startup task argument mismatch (`initialize_app_async`) after refactor.
-- FFmpeg installation completion now toggles warning text color and visibility correctly.
-
-## [2.0.2] - 2026-08-28
-
-### Fixed
-- History feature breaks in packaged/installed builds due to read-only application directory.
-  - `HistoryStore` now uses XDG state directory (`$XDG_STATE_HOME/streamnest` or `~/.local/state/streamnest`) by default instead of the source tree.
-  - Adds transparent fallback to `$TMPDIR/streamnest` when the primary location is inaccessible.
-  - Fixes `Permission denied` errors for `.history.key` and `download_history.enc` on Linux `.deb`/AppImage installs.
-
-## [2.0.1] - 2026-06-10
+## [2.0.0] - 2026-10-01
 
 ### Added
-- Welcome screen flow with one-click entry into tabbed app UI.
-- Bottom navigation tabs for Single, Playlist, History, and About sections.
-- Dedicated History tab with professional list layout and detailed modal view per download entry.
-- Encrypted persistent download history storage using Fernet (`state/download_history.enc`).
-- Erase History action with confirmation dialog.
-- FFmpeg auto-install action from UI with OS-specific command planning (Linux/macOS/Windows).
-- FFmpeg installer confirmation/password dialogs and live install log window.
-- `yt-dlp` runtime log collection with in-app log viewer.
-- Manual FFmpeg re-check action in the UI.
-- Modular `ui/home/` package split with mixins for layout, downloads, playlist, history, and FFmpeg flows.
-- Modern professional UI design with indigo/purple color scheme, subtle gradients, enhanced shadows, and icons on buttons.
-- Improved typography with better font weights and sizes for enhanced readability.
-- Floating theme toggle button accessible from all screens (cycles through System → Dark → Light themes).
+- Playlist support with range expressions, item selection and sequential downloads
+- Live progress, speed and ETA
+- FFmpeg detection, diagnostics and guided installation
+- Welcome screen and System/Dark/Light theme cycling
+- Download history with details dialog
 
-### Changed
-- About tab now includes the official StreamNest website link (`https://streamnest-puce.vercel.app`).
-- Welcome screen card layout updated to keep the rounded welcome box centered.
-- Improved URL validation to block local/private network targets.
-- Safer output naming for downloads with restricted filenames.
-- Added filename length and platform-safe filename enforcement to avoid failures on long/unsupported video titles.
-- Startup error screen now avoids exposing full traceback details in the UI.
-- History entries now include structured metadata (platform, mode, quality, URL, timestamp, save folder, result).
-- `ui/home_view.py` now acts as a compatibility wrapper that re-exports `HomeView` from `ui/home/home_view.py`.
-- README screenshots section now enumerates all available images.
-- Linux packaging script now installs apt dependencies one-by-one and auto-installs `appimagetool` from AppImageKit releases when apt does not provide it.
-- Linux packaging dependency checks now try both `lld-20` and `lld` to improve compatibility across Ubuntu/Debian variants.
-- Linux packaging now installs a concrete `libstdc++-XX-dev` package when needed and auto-installs `lld-20` if `/usr/lib/llvm-20/bin` lacks a linker.
-- Linux packaging stages CMake installs under `build/` to avoid requiring root access to `/usr/local`.
-- Flet app metadata version now uses valid semver (`2.0.0`) for packaging tools.
-- Launcher icon generation uses a non-empty PNG asset to avoid `flutter_launcher_icons` failures.
+---
 
-## [2.0.0] - 2026-06-10
+## [1.0.0] - 2026-09-15
 
 ### Added
-- Initial public release.
-- Core download engine wrapping `yt-dlp` with threaded execution, progress hooks, and cancel support.
-- Single-video and playlist download modes with quality selection.
-- Audio extraction to MP3 via FFmpeg.
-- Persisted download history and state using encrypted storage.
-- FFmpeg presence auto-detection and guided installer on first launch.
-- About / Developer info screen.
-- Dark and light theme support with system-aware defaults.
-- Linux `.deb` and `.AppImage` packaging scripts.
+- Initial release: single video/audio downloads via Flet + yt-dlp

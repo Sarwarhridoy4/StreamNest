@@ -1,0 +1,843 @@
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::services::format_extractor::FormatExtractor;
+use crate::services::ytdlp::YtDlp;
+use crate::state::{DownloadContext, DownloadMode};
+use crate::utils::file_manager::{is_download_size_allowed, MAX_DOWNLOAD_SIZE};
+
+pub const DOWNLOAD_TEMPLATE: &str = "download:STREAMNEST-DL|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s|%(info.filename)s";
+pub const POSTPROCESS_TEMPLATE: &str = "postprocess:STREAMNEST-PP|%(progress.status)s";
+
+const DOWNLOAD_PREFIX: &str = "STREAMNEST-DL|";
+const POSTPROCESS_PREFIX: &str = "STREAMNEST-PP|";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressStatus {
+    Downloading,
+    Finished,
+    Postprocessing,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProgressInfo {
+    pub status: ProgressStatus,
+    pub percent: f32,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub speed: Option<f64>,
+    pub eta: Option<u64>,
+    pub filename: Option<String>,
+}
+
+impl ProgressInfo {
+    pub fn postprocessing() -> Self {
+        Self {
+            status: ProgressStatus::Postprocessing,
+            percent: 0.99,
+            downloaded_bytes: None,
+            total_bytes: None,
+            speed: None,
+            eta: None,
+            filename: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DownloadResult {
+    pub success: bool,
+    pub message: String,
+    pub output_path: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+pub enum DownloadEvent {
+    Progress {
+        context: DownloadContext,
+        info: ProgressInfo,
+    },
+    Log(String),
+    Done {
+        context: DownloadContext,
+        result: DownloadResult,
+    },
+    Error {
+        context: DownloadContext,
+        message: String,
+    },
+}
+
+/// Everything the UI can configure for a single yt-dlp invocation.
+#[derive(Clone, Debug)]
+pub struct DownloadRequest {
+    pub url: String,
+    pub mode: DownloadMode,
+    pub quality: String,
+    pub save_dir: PathBuf,
+    pub playlist_items: Option<String>,
+    pub subtitles: bool,
+    pub embed_subtitles: bool,
+    pub subtitles_langs: Option<String>,
+    pub convert_subs: Option<String>,
+    pub cookies_from_browser: Option<String>,
+    pub cookies_file: Option<String>,
+    pub proxy: Option<String>,
+    pub thumbnails: bool,
+    pub embed_thumbnail: bool,
+    pub convert_thumbnails: Option<String>,
+    pub playlist_start: Option<u32>,
+    pub playlist_end: Option<u32>,
+    pub skip_unavailable: bool,
+    pub no_abort_on_error: bool,
+    pub rate_limit: Option<String>,
+    pub sleep_interval: Option<f64>,
+    pub sleep_requests: Option<f64>,
+    pub download_archive: Option<String>,
+    pub format_sort: Option<String>,
+    pub verbose: bool,
+    pub no_warnings: bool,
+    pub geobypass: bool,
+    pub max_downloads: Option<u32>,
+    pub playlist_reverse: bool,
+    pub embed_chapters: bool,
+    pub split_chapters: bool,
+    pub write_info_json: bool,
+    pub write_description: bool,
+    pub write_annotations: bool,
+    pub add_metadata: bool,
+    pub playlist_random: bool,
+    pub user_agent: Option<String>,
+    pub referer: Option<String>,
+    pub socket_timeout: Option<f64>,
+    pub no_overwrites: bool,
+    pub force_overwrites: bool,
+    pub no_part: bool,
+}
+
+impl Default for DownloadRequest {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            mode: DownloadMode::Video,
+            quality: "best".to_string(),
+            save_dir: PathBuf::new(),
+            playlist_items: None,
+            subtitles: false,
+            embed_subtitles: false,
+            subtitles_langs: None,
+            convert_subs: None,
+            cookies_from_browser: None,
+            cookies_file: None,
+            proxy: None,
+            thumbnails: false,
+            embed_thumbnail: false,
+            convert_thumbnails: None,
+            playlist_start: None,
+            playlist_end: None,
+            skip_unavailable: false,
+            no_abort_on_error: false,
+            rate_limit: None,
+            sleep_interval: None,
+            sleep_requests: None,
+            download_archive: None,
+            format_sort: None,
+            verbose: false,
+            no_warnings: false,
+            geobypass: false,
+            max_downloads: None,
+            playlist_reverse: false,
+            embed_chapters: false,
+            split_chapters: false,
+            write_info_json: false,
+            write_description: false,
+            write_annotations: false,
+            add_metadata: false,
+            playlist_random: false,
+            user_agent: None,
+            referer: None,
+            socket_timeout: None,
+            no_overwrites: false,
+            force_overwrites: false,
+            no_part: false,
+        }
+    }
+}
+
+fn push_flag(args: &mut Vec<String>, flag: &str) {
+    args.push(flag.to_string());
+}
+
+fn push_value(args: &mut Vec<String>, flag: &str, value: &str) {
+    args.push(flag.to_string());
+    args.push(value.to_string());
+}
+
+fn push_opt(args: &mut Vec<String>, flag: &str, value: Option<&str>) {
+    if let Some(value) = value {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            push_value(args, flag, trimmed);
+        }
+    }
+}
+
+fn trimmed_option(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|value| !value.is_empty())
+}
+
+impl DownloadRequest {
+    /// Translates the request into yt-dlp CLI arguments (URL excluded).
+    pub fn build_args(&self, ffmpeg_dir: Option<&Path>) -> Vec<String> {
+        let mut args: Vec<String> = Vec::new();
+
+        push_flag(&mut args, "--no-color");
+        push_flag(&mut args, "--newline");
+        push_flag(&mut args, "--progress");
+        push_value(&mut args, "--progress-template", DOWNLOAD_TEMPLATE);
+        push_value(&mut args, "--progress-template", POSTPROCESS_TEMPLATE);
+
+        let output_template = self
+            .save_dir
+            .join("%(title).160s.%(ext)s")
+            .to_string_lossy()
+            .to_string();
+        push_value(&mut args, "--output", &output_template);
+
+        push_value(&mut args, "--retries", "5");
+        push_flag(&mut args, "--continue");
+        push_flag(&mut args, "--restrict-filenames");
+        push_flag(&mut args, "--windows-filenames");
+        push_value(&mut args, "--trim-filenames", "120");
+
+        if let Some(dir) = ffmpeg_dir {
+            push_value(&mut args, "--ffmpeg-location", &dir.to_string_lossy());
+        }
+
+        if self.mode != DownloadMode::Playlist {
+            push_flag(&mut args, "--no-playlist");
+        }
+
+        if self.subtitles {
+            push_flag(&mut args, "--write-subs");
+            push_opt(&mut args, "--sub-langs", trimmed_option(&self.subtitles_langs));
+            push_opt(&mut args, "--convert-subs", trimmed_option(&self.convert_subs));
+        }
+
+        push_opt(&mut args, "--cookies-from-browser", trimmed_option(&self.cookies_from_browser));
+        push_opt(&mut args, "--cookies", trimmed_option(&self.cookies_file));
+        push_opt(&mut args, "--proxy", trimmed_option(&self.proxy));
+
+        if self.thumbnails {
+            push_flag(&mut args, "--write-thumbnail");
+            push_opt(&mut args, "--convert-thumbnails", trimmed_option(&self.convert_thumbnails));
+        }
+
+        if self.mode == DownloadMode::Playlist {
+            push_opt(&mut args, "--playlist-items", trimmed_option(&self.playlist_items));
+            if let Some(start) = self.playlist_start {
+                push_value(&mut args, "--playlist-start", &start.to_string());
+            }
+            if let Some(end) = self.playlist_end {
+                push_value(&mut args, "--playlist-end", &end.to_string());
+            }
+            if self.skip_unavailable {
+                push_flag(&mut args, "--ignore-errors");
+                push_flag(&mut args, "--skip-unavailable");
+            }
+            if self.no_abort_on_error {
+                push_flag(&mut args, "--no-abort-on-error");
+            }
+            if self.playlist_random {
+                push_flag(&mut args, "--playlist-random");
+            }
+            if self.playlist_reverse {
+                push_flag(&mut args, "--playlist-reverse");
+            }
+        }
+
+        push_opt(&mut args, "--limit-rate", trimmed_option(&self.rate_limit));
+        if let Some(value) = self.sleep_interval {
+            push_value(&mut args, "--sleep-interval", &value.to_string());
+        }
+        if let Some(value) = self.sleep_requests {
+            push_value(&mut args, "--sleep-requests", &value.to_string());
+        }
+        push_opt(&mut args, "--download-archive", trimmed_option(&self.download_archive));
+        push_opt(&mut args, "--format-sort", trimmed_option(&self.format_sort));
+        push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
+        push_opt(&mut args, "--referer", trimmed_option(&self.referer));
+        if let Some(value) = self.socket_timeout {
+            push_value(&mut args, "--socket-timeout", &value.to_string());
+        }
+        if self.verbose {
+            push_flag(&mut args, "--verbose");
+        }
+        if self.no_warnings {
+            push_flag(&mut args, "--no-warnings");
+        }
+        if self.geobypass {
+            push_flag(&mut args, "--geo-bypass");
+        }
+        if let Some(max) = self.max_downloads {
+            push_value(&mut args, "--max-downloads", &max.to_string());
+        }
+        if self.no_overwrites {
+            push_flag(&mut args, "--no-overwrites");
+        }
+        if self.force_overwrites {
+            push_flag(&mut args, "--force-overwrites");
+        }
+        if self.no_part {
+            push_flag(&mut args, "--no-part");
+        }
+
+        if self.mode.is_audio() {
+            push_flag(&mut args, "--extract-audio");
+            push_value(&mut args, "--audio-format", "mp3");
+            push_value(&mut args, "--audio-quality", "192K");
+            push_value(&mut args, "--format", "bestaudio/best");
+            if self.embed_thumbnail {
+                push_flag(&mut args, "--embed-thumbnail");
+            }
+        } else {
+            let selector = FormatExtractor::resolve_format_selector(&self.quality, self.mode);
+            push_value(&mut args, "--format", &selector);
+            push_value(&mut args, "--merge-output-format", "mp4");
+            push_value(&mut args, "--remux-video", "mp4");
+            push_flag(&mut args, "--embed-metadata");
+            if self.embed_subtitles {
+                push_flag(&mut args, "--embed-subs");
+            }
+            if self.embed_thumbnail {
+                push_flag(&mut args, "--embed-thumbnail");
+            }
+            if self.embed_chapters {
+                push_flag(&mut args, "--embed-chapters");
+            }
+            if self.split_chapters {
+                push_flag(&mut args, "--split-chapters");
+            }
+            if self.write_info_json {
+                push_flag(&mut args, "--write-info-json");
+            }
+            if self.write_description {
+                push_flag(&mut args, "--write-description");
+            }
+            if self.write_annotations {
+                push_flag(&mut args, "--write-annotations");
+            }
+            if self.add_metadata {
+                push_flag(&mut args, "--add-metadata");
+            }
+        }
+
+        args.push(self.url.clone());
+        args
+    }
+}
+
+fn parse_number(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("na") || trimmed.eq_ignore_ascii_case("none") || trimmed == "N/A" {
+        return None;
+    }
+    trimmed.parse::<f64>().ok().filter(|number| number.is_finite() && *number >= 0.0)
+}
+
+fn parse_percent_str(value: &str) -> Option<f32> {
+    let numeric = value.trim().trim_end_matches('%').trim();
+    parse_number(numeric).map(|value| (value / 100.0).clamp(0.0, 1.0) as f32)
+}
+
+/// Parses one yt-dlp progress-template line.
+pub fn parse_progress_line(line: &str) -> Option<ProgressInfo> {
+    let line = line.trim();
+
+    if let Some(rest) = line.strip_prefix(POSTPROCESS_PREFIX) {
+        let status = rest.split('|').next().unwrap_or("").trim();
+        return match status {
+            "started" | "processing" | "finished" => Some(ProgressInfo::postprocessing()),
+            _ => None,
+        };
+    }
+
+    let rest = line.strip_prefix(DOWNLOAD_PREFIX)?;
+    let fields: Vec<&str> = rest.splitn(8, '|').collect();
+    if fields.len() < 7 {
+        return None;
+    }
+
+    let state = fields[0].trim();
+    let downloaded = parse_number(fields[1]).map(|value| value as u64);
+    let total = parse_number(fields[2])
+        .or_else(|| parse_number(fields[3]))
+        .map(|value| value as u64);
+    let speed = parse_number(fields[4]);
+    let eta = parse_number(fields[5]).map(|value| value as u64);
+    let percent_hint = parse_percent_str(fields[6]);
+    let filename = fields
+        .get(7)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("na"));
+
+    if state == "finished" {
+        return Some(ProgressInfo {
+            status: ProgressStatus::Finished,
+            percent: 1.0,
+            downloaded_bytes: downloaded,
+            total_bytes: total,
+            speed: None,
+            eta: None,
+            filename,
+        });
+    }
+    if state != "downloading" {
+        return None;
+    }
+
+    let percent = match (downloaded, total) {
+        (Some(downloaded), Some(total)) if total > 0 => (downloaded as f32 / total as f32).clamp(0.0, 1.0),
+        _ => percent_hint.unwrap_or(0.0),
+    };
+
+    Some(ProgressInfo {
+        status: ProgressStatus::Downloading,
+        percent,
+        downloaded_bytes: downloaded,
+        total_bytes: total,
+        speed,
+        eta,
+        filename,
+    })
+}
+
+/// Derives speed/ETA when yt-dlp reports them as unavailable.
+struct SpeedTracker {
+    last_downloaded: Option<u64>,
+    last_instant: Instant,
+}
+
+impl SpeedTracker {
+    fn new() -> Self {
+        Self {
+            last_downloaded: None,
+            last_instant: Instant::now(),
+        }
+    }
+
+    fn enrich(&mut self, mut info: ProgressInfo) -> ProgressInfo {
+        if info.status != ProgressStatus::Downloading {
+            return info;
+        }
+
+        if info.speed.is_none() {
+            if let (Some(downloaded), Some(previous)) = (info.downloaded_bytes, self.last_downloaded) {
+                let elapsed = self.last_instant.elapsed().as_secs_f64();
+                if elapsed > 0.0 && downloaded > previous {
+                    info.speed = Some((downloaded - previous) as f64 / elapsed);
+                }
+            }
+        }
+
+        if info.eta.is_none() {
+            if let (Some(speed), Some(total), Some(downloaded)) = (info.speed, info.total_bytes, info.downloaded_bytes) {
+                if speed > 0.0 && total > downloaded {
+                    info.eta = Some(((total - downloaded) as f64 / speed).round() as u64);
+                }
+            }
+        }
+
+        if let Some(downloaded) = info.downloaded_bytes {
+            self.last_downloaded = Some(downloaded);
+            self.last_instant = Instant::now();
+        }
+
+        info
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub request: DownloadRequest,
+    pub context: DownloadContext,
+}
+
+struct Inner {
+    busy: bool,
+    child: Option<Child>,
+    queue: VecDeque<Job>,
+}
+
+struct Shared {
+    tx: Sender<DownloadEvent>,
+    inner: Mutex<Inner>,
+    ytdlp: YtDlp,
+    ffmpeg_dir: Mutex<Option<PathBuf>>,
+    cancel: AtomicBool,
+}
+
+/// Threaded yt-dlp runner with cancel and sequential queue support.
+pub struct DownloaderService {
+    shared: Arc<Shared>,
+}
+
+impl DownloaderService {
+    /// Creates the service plus the receiver that every event is delivered on.
+    pub fn new(ytdlp: YtDlp, ffmpeg_dir: Option<PathBuf>) -> (Self, Receiver<DownloadEvent>) {
+        let (tx, rx) = channel();
+        let service = Self {
+            shared: Arc::new(Shared {
+                tx,
+                inner: Mutex::new(Inner {
+                    busy: false,
+                    child: None,
+                    queue: VecDeque::new(),
+                }),
+                ytdlp,
+                ffmpeg_dir: Mutex::new(ffmpeg_dir),
+                cancel: AtomicBool::new(false),
+            }),
+        };
+        (service, rx)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.shared.inner.lock().map(|inner| inner.busy).unwrap_or(false)
+    }
+
+    pub fn queue_size(&self) -> usize {
+        self.shared.inner.lock().map(|inner| inner.queue.len()).unwrap_or(0)
+    }
+
+    pub fn set_ffmpeg_dir(&self, dir: Option<PathBuf>) {
+        if let Ok(mut slot) = self.shared.ffmpeg_dir.lock() {
+            *slot = dir;
+        }
+    }
+
+    /// Starts a job, or queues it when a download is already running.
+    pub fn start(&self, job: Job) -> bool {
+        {
+            let Ok(mut inner) = self.shared.inner.lock() else {
+                return false;
+            };
+            if inner.busy {
+                inner.queue.push_back(job);
+                return true;
+            }
+            inner.busy = true;
+        }
+
+        self.shared.cancel.store(false, Ordering::SeqCst);
+        spawn_job(Arc::clone(&self.shared), job);
+        true
+    }
+
+    /// Cancels the running download, kills yt-dlp, and drops queued jobs.
+    pub fn cancel(&self) {
+        self.shared.cancel.store(true, Ordering::SeqCst);
+        if let Ok(mut inner) = self.shared.inner.lock() {
+            inner.queue.clear();
+            if let Some(child) = inner.child.as_mut() {
+                let _ = child.kill();
+            }
+        }
+    }
+}
+
+fn spawn_job(shared: Arc<Shared>, job: Job) {
+    std::thread::spawn(move || {
+        let context = job.context;
+        match execute_job(&shared, &job, context) {
+            Err(message) => {
+                let _ = shared.tx.send(DownloadEvent::Error {
+                    context,
+                    message,
+                });
+            }
+            Ok(()) => {
+                let cancelled = shared.cancel.load(Ordering::SeqCst);
+                let result = if cancelled {
+                    DownloadResult {
+                        success: false,
+                        message: "Download canceled".to_string(),
+                        output_path: None,
+                    }
+                } else {
+                    let _ = shared.tx.send(DownloadEvent::Log("Download completed.".to_string()));
+                    DownloadResult {
+                        success: true,
+                        message: "Download completed".to_string(),
+                        output_path: None,
+                    }
+                };
+                let _ = shared.tx.send(DownloadEvent::Done {
+                    context,
+                    result,
+                });
+            }
+        }
+        finalize(&shared);
+    });
+}
+
+fn finalize(shared: &Arc<Shared>) {
+    let next = {
+        let Ok(mut inner) = shared.inner.lock() else {
+            return;
+        };
+        inner.child = None;
+        inner.busy = false;
+        if shared.cancel.load(Ordering::SeqCst) {
+            inner.queue.clear();
+        }
+        inner.queue.pop_front()
+    };
+
+    if let Some(job) = next {
+        shared.cancel.store(false, Ordering::SeqCst);
+        if let Ok(mut inner) = shared.inner.lock() {
+            inner.busy = true;
+        }
+        spawn_job(Arc::clone(shared), job);
+    }
+}
+
+fn kill_tracked_child(shared: &Arc<Shared>) {
+    if let Ok(mut inner) = shared.inner.lock() {
+        if let Some(child) = inner.child.as_mut() {
+            let _ = child.kill();
+        }
+    }
+}
+
+fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Result<(), String> {
+    let tx = shared.tx.clone();
+    let _ = tx.send(DownloadEvent::Log(format!("Starting yt-dlp for URL: {}", job.request.url)));
+
+    if !shared.ytdlp.is_available() {
+        return Err(shared.ytdlp.missing_message());
+    }
+
+    let ffmpeg_dir = shared.ffmpeg_dir.lock().ok().and_then(|slot| slot.clone());
+    let args = job.request.build_args(ffmpeg_dir.as_deref());
+
+    let mut command = shared.ytdlp.command();
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = command
+        .spawn()
+        .map_err(|err| format!("Unable to start yt-dlp: {err}"))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "yt-dlp stdout was unavailable".to_string())?;
+    let stderr = child.stderr.take();
+
+    if let Ok(mut inner) = shared.inner.lock() {
+        inner.child = Some(child);
+    }
+
+    let stderr_handle = stderr.map(|handle| {
+        let stderr_tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(handle).lines().map_while(Result::ok) {
+                let trimmed = line.trim_end();
+                if !trimmed.is_empty() {
+                    let _ = stderr_tx.send(DownloadEvent::Log(trimmed.to_string()));
+                }
+            }
+        })
+    });
+
+    let mut tracker = SpeedTracker::new();
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        if shared.cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        if let Some(info) = parse_progress_line(&line) {
+            if let Some(total) = info.total_bytes {
+                if !is_download_size_allowed(Some(total)) {
+                    let message = format!(
+                        "Download size exceeds maximum allowed ({} GB).",
+                        MAX_DOWNLOAD_SIZE / (1024 * 1024 * 1024)
+                    );
+                    let _ = tx.send(DownloadEvent::Log(message.clone()));
+                    kill_tracked_child(shared);
+                    return Err(message);
+                }
+            }
+            let info = tracker.enrich(info);
+            let _ = tx.send(DownloadEvent::Progress {
+                context,
+                info,
+            });
+        } else {
+            let trimmed = line.trim_end();
+            if !trimmed.is_empty() {
+                let _ = tx.send(DownloadEvent::Log(trimmed.to_string()));
+            }
+        }
+    }
+
+    if let Some(handle) = stderr_handle {
+        let _ = handle.join();
+    }
+
+    let exit = {
+        let mut inner = match shared.inner.lock() {
+            Ok(inner) => inner,
+            Err(_) => return Err("download state was poisoned".to_string()),
+        };
+        inner.child.take().map(|mut child| child.wait())
+    };
+
+    if shared.cancel.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+
+    match exit {
+        Some(Ok(status)) if status.success() => Ok(()),
+        Some(Ok(status)) => Err(format!(
+            "yt-dlp exited with status {}",
+            status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "unknown".to_string())
+        )),
+        Some(Err(err)) => Err(format!("Unable to wait for yt-dlp: {err}")),
+        None => Err("yt-dlp process was not tracked".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_request(mode: DownloadMode) -> DownloadRequest {
+        DownloadRequest {
+            url: "https://example.com/video".to_string(),
+            mode,
+            save_dir: PathBuf::from("/tmp/downloads"),
+            ..Default::default()
+        }
+    }
+
+    fn has_pair(args: &[String], flag: &str, value: &str) -> bool {
+        args.windows(2).any(|pair| pair[0] == flag && pair[1] == value)
+    }
+
+    #[test]
+    fn builds_video_arguments() {
+        let args = base_request(DownloadMode::Video).build_args(Some(Path::new("/usr/bin")));
+        assert!(args.contains(&"--no-playlist".to_string()));
+        assert!(has_pair(&args, "--format", "bestvideo*+bestaudio/best"));
+        assert!(has_pair(&args, "--merge-output-format", "mp4"));
+        assert!(has_pair(&args, "--ffmpeg-location", "/usr/bin"));
+        assert!(args.contains(&"--embed-metadata".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("https://example.com/video"));
+        assert!(args.iter().any(|arg| arg.contains("STREAMNEST-DL")));
+    }
+
+    #[test]
+    fn builds_audio_arguments() {
+        let mut request = base_request(DownloadMode::Audio);
+        request.embed_thumbnail = true;
+        let args = request.build_args(None);
+        assert!(args.contains(&"--extract-audio".to_string()));
+        assert!(has_pair(&args, "--audio-format", "mp3"));
+        assert!(has_pair(&args, "--format", "bestaudio/best"));
+        assert!(args.contains(&"--embed-thumbnail".to_string()));
+        assert!(!args.contains(&"--merge-output-format".to_string()));
+    }
+
+    #[test]
+    fn builds_playlist_arguments() {
+        let mut request = base_request(DownloadMode::Playlist);
+        request.playlist_items = Some("1,3,7-10".to_string());
+        request.playlist_start = Some(2);
+        request.playlist_end = Some(9);
+        request.skip_unavailable = true;
+        request.no_abort_on_error = true;
+        request.playlist_reverse = true;
+        let args = request.build_args(None);
+        assert!(!args.contains(&"--no-playlist".to_string()));
+        assert!(has_pair(&args, "--playlist-items", "1,3,7-10"));
+        assert!(has_pair(&args, "--playlist-start", "2"));
+        assert!(has_pair(&args, "--playlist-end", "9"));
+        assert!(args.contains(&"--ignore-errors".to_string()));
+        assert!(args.contains(&"--skip-unavailable".to_string()));
+        assert!(args.contains(&"--no-abort-on-error".to_string()));
+        assert!(args.contains(&"--playlist-reverse".to_string()));
+    }
+
+    #[test]
+    fn ignores_empty_optional_values() {
+        let mut request = base_request(DownloadMode::Video);
+        request.proxy = Some("   ".to_string());
+        request.rate_limit = Some(String::new());
+        let args = request.build_args(None);
+        assert!(!args.contains(&"--proxy".to_string()));
+        assert!(!args.contains(&"--limit-rate".to_string()));
+    }
+
+    #[test]
+    fn parses_download_progress() {
+        let line = "STREAMNEST-DL|downloading|1048576|4194304|NA|524288.0|6|25.0%|/tmp/clip.mp4";
+        let info = parse_progress_line(line).expect("progress should parse");
+        assert_eq!(info.status, ProgressStatus::Downloading);
+        assert_eq!(info.downloaded_bytes, Some(1048576));
+        assert_eq!(info.total_bytes, Some(4194304));
+        assert_eq!(info.speed, Some(524288.0));
+        assert_eq!(info.eta, Some(6));
+        assert!((info.percent - 0.25).abs() < 0.001);
+        assert_eq!(info.filename.as_deref(), Some("/tmp/clip.mp4"));
+    }
+
+    #[test]
+    fn uses_estimate_when_total_missing() {
+        let line = "STREAMNEST-DL|downloading|2048|NA|4096|NA|NA|50.0%|NA";
+        let info = parse_progress_line(line).expect("progress should parse");
+        assert_eq!(info.total_bytes, Some(4096));
+        assert!((info.percent - 0.5).abs() < 0.001);
+        assert!(info.filename.is_none());
+    }
+
+    #[test]
+    fn parses_finished_and_postprocessing() {
+        let finished = parse_progress_line("STREAMNEST-DL|finished|500|500|NA|NA|NA|100.0%|/tmp/a.mp4").expect("finished");
+        assert_eq!(finished.status, ProgressStatus::Finished);
+        assert!((finished.percent - 1.0).abs() < f32::EPSILON);
+
+        let post = parse_progress_line("STREAMNEST-PP|started").expect("postprocess");
+        assert_eq!(post.status, ProgressStatus::Postprocessing);
+    }
+
+    #[test]
+    fn ignores_non_progress_lines() {
+        assert!(parse_progress_line("[youtube] Extracting URL").is_none());
+        assert!(parse_progress_line("").is_none());
+    }
+
+    #[test]
+    fn derives_speed_when_missing() {
+        let mut tracker = SpeedTracker::new();
+        let first = tracker.enrich(parse_progress_line("STREAMNEST-DL|downloading|0|1000|NA|NA|NA|0%|NA").unwrap());
+        assert_eq!(first.speed, None);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let second = tracker.enrich(parse_progress_line("STREAMNEST-DL|downloading|500|1000|NA|NA|NA|50%|NA").unwrap());
+        assert!(second.speed.unwrap_or(0.0) > 0.0);
+    }
+}

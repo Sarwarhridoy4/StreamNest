@@ -2,12 +2,18 @@
 
 ## Project overview
 
-**StreamNest** is a cross-platform desktop media downloader built with **Flet** (Python GUI) and **yt-dlp** (download engine). It supports single-media and playlist downloads, quality selection, audio (MP3) extraction via FFmpeg, playlist range/item selection, live progress + speed + ETA, FFmpeg auto-install, encrypted download history, and System/Dark/Light themes.
+**StreamNest** is a cross-platform desktop media downloader written in **Rust** with **egui/eframe**,
+driving **yt-dlp** and **FFmpeg** as child processes. It supports single-media and playlist downloads,
+quality selection, MP3 extraction, playlist range/item selection, live progress + speed + ETA,
+guided FFmpeg installation, Fernet-encrypted history/settings, and System/Dark/Light themes.
 
 **Author:** Sarwar Hossain (Sarwarhridoy4)
 **Repo:** https://github.com/Sarwarhridoy4/StreamNest
-**Current version:** 2.1.0
-**Python:** 3.11+
+**Current version:** 3.0.0
+**MSRV:** Rust 1.76
+
+The original Python/Flet implementation (v2.1.0) is preserved read-only under `legacy-python/`.
+It is reference material — do not add features there.
 
 ---
 
@@ -15,248 +21,123 @@
 
 ```
 StreamNest/
-├── main.py                     # Flet entry point + splash screen + app bootstrap
-├── pyproject.toml              # Project config, deps, ruff/mypy/flet settings
-├── uv.lock                     # Locked dependency tree
-├── README.md                   # User documentation
-├── SYSTEM_OVERVIEW.md          # Full architecture + data-flow diagrams
-├── INSTRUCTION.md              # Build/install/usage/security instructions
-├── AGENTS.md                   # This file (agent operating instructions)
-├── changelog.md                # Release notes
-├── features.md                 # yt-dlp-aligned feature improvement proposals (+status)
-├── LICENSE                     # MIT
-├── .gitignore
-├── .github/
-│   └── workflows/
-│       └── ci.yml              # GitHub Actions CI (ruff, mypy, pytest)
-├── scripts/
-│   └── build_linux_packages.sh # Linux .deb + .AppImage packaging
-├── assets/                     # Icons, demo media, screenshots
-├── services/
-│   ├── downloader.py           # DownloaderService: threaded yt-dlp wrapper (DownloadRequest/ProgressInfo/DownloadResult)
-│   └── format_extractor.py     # FormatExtractor: metadata + quality extraction (MediaInfo/PlaylistInfo/QualityOption)
-├── state/
-│   └── app_state.py            # AppState (thread-safe shared state) + HistoryEntry dataclass
-├── tests/
-│   ├── __init__.py
-│   ├── test_ffmpeg_utils.py
-│   └── test_ffmpeg_install_mixin.py
-├── ui/
-│   ├── components.py           # Reusable UI primitives + indigo theme colors
-│   ├── home_view.py            # Compatibility wrapper re-exporting HomeView
-│   └── home/
-│       ├── __init__.py
-│       ├── home_view.py        # HomeView mixin composite + all event handlers
-│       ├── control_layout_mixin.py   # Form controls + button wiring
-│       ├── view_layout_mixin.py      # Panels, tabs, navigation host
-│       ├── download_mixin.py         # Download start/cancel/progress/result handlers
-│       ├── playlist_mixin.py         # Playlist load/item-select/download orchestration
-│       ├── history_mixin.py          # History rendering + erase flow
-│       ├── ffmpeg_install_mixin.py   # FFmpeg detect/install/re-check UI flow
-│       ├── ffmpeg_utils.py           # FFmpeg detection, version, diagnostics, install hints
-│       ├── platform_utils.py         # Platform detection + capability checks
-│       └── theme_manager.py          # ThemeManager: palette + brightness listener
-└── utils/
-    ├── file_manager.py         # Path/size/speed/eta helpers + path traversal protection
-    ├── history_store.py        # Fernet-encrypted history persistence (XDG state dir)
-    └── validators.py           # URL safety validation + filename sanitization
+├── Cargo.toml                  # deps: eframe/egui 0.29, serde, serde_json, fernet, dirs, chrono, image
+├── src/
+│   ├── main.rs                 # eframe bootstrap (window size, icon)
+│   ├── app/mod.rs              # StreamNestApp, AppEvent, tabs, theme switch, event pump, toasts
+│   ├── app/actions.rs          # all user actions: downloads, formats, playlist, history, ffmpeg, folders
+│   ├── ui/                     # immediate-mode views + shared widgets + dialogs
+│   ├── services/downloader.rs  # DownloadRequest → argv, worker thread, queue, cancel, progress parser
+│   ├── services/format_extractor.rs
+│   ├── services/ffmpeg.rs      # detection, version, install plan, sudo execution
+│   ├── services/ytdlp.rs       # discovery, --version, update
+│   ├── state.rs                # AppState, Settings, HistoryEntry, DownloadMode/Context, ThemeMode
+│   ├── theme.rs                # palette + egui Visuals + card frame
+│   ├── platform.rs             # OS family, which(), open folder/URL
+│   └── utils/                  # validators, file_manager, secure_store, history_store, settings_store
+├── assets/                     # icons (embedded with include_bytes!)
+├── legacy-python/              # original Python implementation + its docs/screenshots
+└── .github/workflows/ci.yml    # fmt / clippy / test / package
 ```
 
 ---
 
-## Architecture (layered, mixin-based)
+## Architecture
 
 ```
-main.py  →  HomeView (mixin composite)
-├─ control_layout_mixin.py   # form/button controls
-├─ view_layout_mixin.py      # panels + bottom nav tabs
-├─ download_mixin.py         # download orchestration (calls DownloaderService)
-├─ playlist_mixin.py         # playlist load/select/download
-├─ history_mixin.py          # history UI
-├─ ffmpeg_install_mixin.py   # FFmpeg detect/install UI
-├─ theme_manager.py          # theme palette + platform brightness listener
-├─ platform_utils.py         # platform/capability checks
-└─ ffmpeg_utils.py           # FFmpeg detection/diagnostics/install hints
-
-services/
-├─ downloader.py   # threaded yt-dlp wrapper (start_download/cancel/is_busy/_build_options)
-└─ format_extractor.py # yt-dlp extract_info calls; resolve_format_selector; normalize_playlist_range
-
-state/
-└─ app_state.py    # thread-safe AppState (Lock) + HistoryEntry (to_dict/from_dict)
-
-utils/
-├─ file_manager.py   # resolve_download_directory, format_bytes/speed/eta, path traversal guard
-├─ history_store.py  # Fernet-encrypted history (XDG state dir + TMPDIR fallback, key 0o600)
-└─ validators.py     # is_valid_url (HTTP(S) only, no localhost/private IPs/credentials), sanitize_filename_component
+main.rs ──► StreamNestApp (app/mod.rs)
+              ├─ AppEvent channel  ◄── worker threads (formats, playlist, ffmpeg install, yt-dlp update)
+              ├─ DownloadEvent channel ◄── DownloaderService worker thread
+              ├─ ui/* views (immediate mode, mutate app state directly)
+              ├─ services/* (no UI types, no global state)
+              └─ utils/* (pure helpers + encrypted persistence)
 ```
 
-**Key principles:**
-- Separation of concerns: UI (Flet), services (yt-dlp), state (dataclasses + Lock), utils (file/history/validation).
-- Thread safety: `AppState` uses `threading.Lock`; `DownloaderService` runs yt-dlp in a daemon thread with a cancel `Event` and active-download lock.
-- Mixin composition: `HomeView` composes behavior via mixins.
-- Defensive URL validation: rejects localhost, `.local`, private/loopback/reserved IPs, embedded credentials, dangerous schemes.
+**Key principles**
+
+- **Threads + channels only.** Background work never touches UI state; it sends `AppEvent` /
+  `DownloadEvent` values and the UI drains them in `pump_events`.
+- **Immediate mode.** Views are plain functions `fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui)`.
+  No retained widget tree, no widget handles.
+- **Services are UI-free.** `services/*` may spawn processes but must not import `egui` or `app`.
+- **No shells.** Always build `Vec<String>` argv and use `Command`. Never concatenate command strings.
+- **Security first.** All user URLs go through `utils::validators::is_valid_url`; all save paths go
+  through `utils::file_manager::resolve_download_directory`; every persisted byte is Fernet-encrypted.
+- **Settings are typed.** `state::Settings` is the single source of truth and its serde field names match
+  the legacy Python keys, so old encrypted settings keep working.
 
 ---
 
 ## How to run / develop
 
-### Prerequisites
-- Python 3.11+
-- FFmpeg (recommended for merge/remux/extract)
-- uv (recommended package manager)
-
-### Install
 ```bash
-uv venv
-source .venv/bin/activate          # Linux/macOS
-# Windows: .venv\Scripts\Activate.ps1
-uv pip install -e .
+cargo run                        # debug build + run
+cargo test                       # unit tests
+cargo fmt                        # format
+cargo clippy --all-targets -- -D warnings
+./scripts/build_linux_packages.sh   # release binary + .desktop + tar.gz in dist/
 ```
 
-### Run the app
-```bash
-python main.py
-```
-
-### Install dev/test deps
-```bash
-uv pip install -e .[test,dev]
-```
-
-### Lint (Ruff)
-```bash
-ruff check .
-```
-
-### Type check (MyPy)
-```bash
-mypy .
-```
-
-### Tests
-```bash
-pytest
-```
-
-### Build Linux packages (.deb + .AppImage)
-```bash
-./scripts/build_linux_packages.sh 2.0.3 amd64
-```
-Prerequisites: `clang cmake ninja-build pkg-config libgtk-3-dev desktop-file-utils dpkg-dev g++ lld-20`
-
-### Build Android APK (on `android` branch)
-```bash
-uv pip install -e .
-flet build apk
-```
+Prerequisites for running: `yt-dlp` and `ffmpeg` on `PATH` (or `STREAMNEST_YTDLP`).
 
 ---
 
 ## Coding conventions
 
-- **No comments unless asked** (per project instruction).
-- **Type hints required:** `disallow_untyped_defs = true` in mypy; use `from __future__ import annotations`.
-- **Ruff line-length:** 140, target py311.
-- **Flet Dropdown** uses `on_select` (not `on_change`).
-- **Dataclasses** for request/result/info objects (`DownloadRequest`, `ProgressInfo`, `DownloadResult`, `QualityOption`, `MediaInfo`, `PlaylistEntry`, `PlaylistInfo`, `HistoryEntry`).
-- **Mixins** for UI concerns; each mixin owns a slice of `HomeView` behavior.
-- **State** flows through `AppState` (thread-safe); UI callbacks update state then call `_refresh_view()` / `_page_update()`.
-- **Download flow:** `DownloadMixin._on_download` → `DownloaderService.start_download` → yt-dlp thread → progress hooks → UI callbacks.
-- **Security:** never log secrets; `subprocess` calls use list form (no `shell=True`); save directories validated against allowed roots (home, `$TMPDIR`, `~/Downloads`).
+- `cargo fmt` clean, `cargo clippy --all-targets -- -D warnings` clean.
+- No comments unless they explain a non-obvious decision (security checks, debounce, threading).
+- Public items get doc comments only where behaviour is not obvious from the signature.
+- Prefer `Result<T, String>` for user-facing errors — the message is shown in toasts/status lines.
+- Keep `DownloadRequest` → argv mapping in one place (`DownloadRequest::build_args`) and extend tests there.
+- 140-column soft limit, 4-space indent, module-per-concern.
+- All strings shown to the user are plain ASCII-friendly English.
 
 ---
 
-## Recent work (this session)
+## How to add a yt-dlp option
 
-1. **`features.md`** — yt-dlp-aligned feature improvement proposal across 9 categories. Each item marked ✅ Implemented or ⬜ Pending.
+1. Add the field to `state::Settings` (`#[serde(default)]` covers old payloads) and to `Settings::default`.
+2. Add the same field to `services::downloader::DownloadRequest` + its `Default` impl.
+3. Map it to a CLI flag inside `DownloadRequest::build_args` (use `push_opt` for optional strings).
+4. Pass it through `StreamNestApp::build_request` in `app/actions.rs`.
+5. Expose a control in `ui/settings.rs` (checkbox/combo → mutate settings directly; text → add a
+   `TextBuffers` field and parse it in `sync_settings_from_buffers`).
+6. Add/extend a unit test in `services/downloader.rs` asserting the argv contains the flag.
+7. Update `features.md` and `changelog.md`.
 
-2. **`feature/subtitles` branch** — Subtitles write/embed:
-   - `services/downloader.py`: `DownloadRequest` gains `subtitles`, `embed_subtitles`, `subtitles_langs`, `convert_subs`; `_build_options` sets `writesubtitles`/`subtitleslangs`/`convertsubs` and appends `FFmpegEmbedSubtitle` postprocessor.
-   - `state/app_state.py`, `ui/home/*`: matching state + UI controls wired into single & playlist downloads.
+## How to add a UI surface
 
-3. **`feature/thumbnails` branch** — Thumbnail write/embed:
-   - `services/downloader.py`: `DownloadRequest` gains `thumbnails`, `embed_thumbnail`, `convert_thumbnails`; `_build_options` sets `writethumbnail`/`convertthumbnails` and appends `FFmpegEmbedThumbnail` postprocessor (video + audio).
-   - `state/app_state.py`, `ui/home/*`: matching state + UI controls wired into single & playlist downloads.
-   - `pyproject.toml`, `scripts/build_linux_packages.sh`: version `2.0.2` → `2.0.3`.
-   - `changelog.md`: subtitle + thumbnail entries under [Unreleased].
+1. Create `src/ui/<name>.rs` exposing `pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui)`.
+2. Register it in `src/ui/mod.rs` and dispatch from `StreamNestApp::update` (or a tab in `Tab`).
+3. Use the shared widgets (`ui::card`, `ui::section`, `ui::labeled`, `ui::primary_button`, `ui::chip`).
 
-4. **`feature/playlist` branch** — Playlist start/end/skip-unavailable/no-abort-on-error:
-   - `services/downloader.py`: `DownloadRequest` gains `playlist_start`, `playlist_end`, `skip_unavailable`, `no_abort_on_error`; `_build_options` sets `playliststart`/`playlistend`/`skipunavailable`/`noabortonerror` (with `ignoreerrors`).
-   - `state/app_state.py`: matching state fields.
-   - `ui/home/control_layout_mixin.py`: start/end text fields, skip-unavailable/no-abort checkboxes.
-   - `ui/home/download_mixin.py`: `_on_playlist_options_change` handler + `_parse_positive_int` helper.
-   - `ui/home/playlist_mixin.py`: playlist download request wiring + start<=end validation.
-   - `ui/home/view_layout_mixin.py`: "Playlist options" section in playlist card.
+---
 
-5. **`feature/cookies-proxy` branch** — Cookies from browser/file + proxy:
-   - `services/downloader.py`: `DownloadRequest` gains `cookies_from_browser`, `cookies_file`, `proxy`; `_build_options` sets `cookiesfrombrowser`/`cookies`/`proxy`.
-   - `state/app_state.py`: matching state fields.
-   - `ui/home/control_layout_mixin.py`: browser dropdown, cookies file field, proxy field.
-   - `ui/home/download_mixin.py`: `_on_cookies_proxy_change` handler.
-   - `ui/home/playlist_mixin.py`: playlist download request wiring.
-   - `ui/home/view_layout_mixin.py`: "Cookies / Proxy" section in left panel.
-   - `ui/home/home_view.py`: cookie/proxy state initialization.
+## Testing
 
-6. **`feature/rate-limit` branch** — Rate limit + sleep interval:
-   - `services/downloader.py`: `DownloadRequest` gains `rate_limit`, `sleep_interval`, `sleep_requests`; `_build_options` sets `limit_rate`/`sleep_interval`/`sleep_requests`.
-   - `state/app_state.py`: matching state fields.
-   - `ui/home/control_layout_mixin.py`: rate limit, sleep interval, sleep requests text fields.
-   - `ui/home/download_mixin.py`: `_on_rate_limit_sleep_change` handler + `_parse_optional_float` helper.
-   - `ui/home/playlist_mixin.py`: playlist download request wiring.
-   - `ui/home/view_layout_mixin.py`: "Rate limit / Sleep" section in left panel.
-   - `ui/home/home_view.py`: rate limit/sleep state initialization.
+Unit tests live beside the code (`#[cfg(test)] mod tests`). They must not spawn network calls, open
+windows, or depend on `yt-dlp`/`ffmpeg` being installed. Cover:
 
-7. **`feature/download-archive` branch** — Download archive + queue:
-   - `services/downloader.py`: `DownloadRequest` gains `download_archive`; `_build_options` sets `downloadarchive`; `DownloaderService` gains queue support (sequential processing, `is_queue_empty`, `queue_size`, `_process_queue`).
-   - `state/app_state.py`: matching state field.
-   - `ui/home/control_layout_mixin.py`: download archive file text field.
-   - `ui/home/download_mixin.py`: `_on_archive_change` handler + single and playlist DownloadRequest wiring.
-   - `ui/home/playlist_mixin.py`: playlist download request wiring.
-   - `ui/home/view_layout_mixin.py`: "Download archive" section in left panel.
-   - `ui/home/home_view.py`: download archive state initialization.
-
-8. **`feature/yt-dlp-update` branch** — yt-dlp self-update/version + format sort:
-   - `services/downloader.py`: `DownloadRequest` gains `format_sort`; `_build_options` sets `format_sort`; added `get_yt_dlp_version()` and `update_yt_dlp()` methods.
-   - `state/app_state.py`: matching `format_sort` and `yt_dlp_version` state fields.
-   - `ui/home/control_layout_mixin.py`: format sort text field + Update yt-dlp button.
-   - `ui/home/download_mixin.py`: `_on_format_sort_change` + `_on_update_yt_dlp` handlers; single-download request wiring.
-   - `ui/home/playlist_mixin.py`: playlist download request wiring.
-   - `ui/home/view_layout_mixin.py`: "yt-dlp engine" section in left panel.
-   - `ui/home/home_view.py`: format_sort/yt_dlp_version state initialization.
-
-9. **AGENTS.md** — this file (project operating instructions).
+- `utils::validators` — URL acceptance/rejection matrix
+- `utils::file_manager` — formatting, size cap, path resolution
+- `utils::secure_store` — encrypt/decrypt round-trip in a temp dir
+- `services::format_extractor` — selectors, ranges, quality options
+- `services::downloader` — argv building, progress parsing, speed fallback
+- `services::ffmpeg` — version parsing, password validation
 
 ---
 
 ## Git workflow
 
 - Default branch: `production`
-- Feature work: create a new branch from the **current workbranch** (e.g. `feature/cookies-proxy` → `feature/rate-limit`) rather than switching back to `production` and branching from there. Branching from production after local feature work has diverged can cause merge conflicts; branching from the current workbranch keeps history linear and avoids conflict resolution.
-- Commit and push feature branches; open PRs against `production`
-- Do NOT commit unless explicitly asked by the user
+- Branch feature work from the current work branch; open PRs against `production`
+- Do not commit unless the user asks
+- Keep `legacy-python/` history intact (no forced rewrites)
 
 ---
 
-## Next features from features.md (in suggested order)
+## Known limitations
 
-1. ✅ Subtitles write/embed — DONE (`feature/subtitles`)
-2. ✅ Thumbnails write/embed — DONE (`feature/thumbnails`)
-3. ✅ Playlist start/end/skip-unavailable/no-abort-on-error — DONE (`feature/playlist`)
-4. ✅ Cookies from browser/file + proxy — DONE (`feature/cookies-proxy`)
-5. ✅ Rate limit + sleep interval — DONE (`feature/rate-limit`)
-6. ✅ Download archive + queue — DONE (`feature/download-archive`)
-7. ✅ yt-dlp self-update/version + format sort — DONE (`feature/yt-dlp-update`)
-
-When implementing a new feature, follow the same pattern as subtitles/thumbnails/playlist/cookies-proxy/rate-limit/download-archive/yt-dlp-update:
-1. Add fields to `DownloadRequest` in `services/downloader.py`
-2. Wire yt-dlp options + postprocessors in `_build_options`
-3. Add matching state fields to `state/app_state.py`
-4. Add UI controls to `ui/home/control_layout_mixin.py` (use `on_select` for Dropdown, `on_change` for Checkbox/TextField)
-5. Add change handler to `ui/home/download_mixin.py` + wire into single and playlist `DownloadRequest`
-6. Add section to `ui/home/view_layout_mixin.py` relevant panel
-7. Initialize state in `ui/home/home_view.py` (via `AppState` defaults)
-8. Mark feature as ✅ Implemented in `features.md`
-9. Compile-check: `.venv/bin/python -m py_compile <files>`
-10. Lint: `ruff check .` | Type check: `mypy .`
-11. Commit to a feature branch and push
+- Thumbnails are shown as URLs (click to open), not rendered in-app — rendering would add an HTTP/TLS stack.
+- `System` theme uses the OS theme detected at launch; live OS theme changes are not observed.
+- Automatic FFmpeg install supports package managers only; no portable-binary download.

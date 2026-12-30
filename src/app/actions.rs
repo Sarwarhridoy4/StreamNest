@@ -1,0 +1,799 @@
+use std::path::{Path, PathBuf};
+
+use crate::app::{parse_optional_float, parse_positive_int, AppEvent, FolderPicker, LogKind, StreamNestApp};
+use crate::services::downloader::{
+    DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
+};
+use crate::services::ffmpeg::{self, InstallStep};
+use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo};
+use crate::state::{detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode, HistoryEntry, Settings};
+use crate::theme;
+use crate::utils::file_manager::{ensure_download_directory, format_eta, format_speed, resolve_download_directory};
+use crate::utils::validators::is_valid_url;
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+impl StreamNestApp {
+    // ---------------------------------------------------------------- formats
+
+    pub fn request_formats(&mut self) {
+        self.state.url = self.text.media_url.trim().to_string();
+        if !is_valid_url(&self.state.url) {
+            self.set_status("Invalid URL. Please enter a valid link.");
+            self.show_toast("Invalid URL.", theme::ERROR);
+            return;
+        }
+        if self.state.is_fetching_formats {
+            return;
+        }
+
+        self.state.is_fetching_formats = true;
+        self.set_status("Fetching formats...");
+
+        let extractor = self.extractor.clone();
+        let tx = self.tx.clone();
+        let url = self.state.url.clone();
+        std::thread::spawn(move || {
+            let result = extractor.extract(&url);
+            let _ = tx.send(AppEvent::Formats(result));
+        });
+    }
+
+    pub fn handle_formats(&mut self, result: Result<MediaInfo, String>) {
+        self.state.is_fetching_formats = false;
+        match result {
+            Ok(info) => {
+                self.state.media_title = info.title;
+                self.state.thumbnail_url = info.thumbnail;
+                self.media.is_playlist = info.is_playlist;
+                self.media.quality_options = info.options;
+                if !self.media.quality_options.iter().any(|option| option.value == self.state.quality) {
+                    self.state.quality = "best".to_string();
+                }
+                self.update_estimated_size();
+                self.set_status("Formats loaded");
+                self.show_toast("Formats loaded successfully.", theme::SUCCESS);
+            }
+            Err(message) => {
+                self.set_status(format!("Format extraction failed: {message}"));
+                self.show_toast("Format extraction failed.", theme::ERROR);
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- playlist
+
+    pub fn request_playlist(&mut self) {
+        let url = self.playlist.url.trim().to_string();
+        if !is_valid_url(&url) {
+            self.set_playlist_status("Invalid playlist URL.");
+            self.show_toast("Invalid playlist URL.", theme::ERROR);
+            return;
+        }
+        let range = match FormatExtractor::normalize_playlist_range(&self.playlist.range) {
+            Ok(range) => range,
+            Err(message) => {
+                self.set_playlist_status(message.clone());
+                self.show_toast(message, theme::ERROR);
+                return;
+            }
+        };
+        if self.playlist.loading {
+            return;
+        }
+
+        self.playlist.loading = true;
+        self.set_playlist_status("Loading playlist and formats...");
+        self.show_toast("Loading playlist...", theme::INFO);
+
+        let extractor = self.extractor.clone();
+        let tx = self.tx.clone();
+        let items = if range.is_empty() { None } else { Some(range) };
+        std::thread::spawn(move || {
+            let result = extractor.extract_playlist(&url, items.as_deref());
+            let _ = tx.send(AppEvent::Playlist(result));
+        });
+    }
+
+    pub fn handle_playlist(&mut self, result: Result<PlaylistInfo, String>) {
+        self.playlist.loading = false;
+        match result {
+            Ok(info) => {
+                self.playlist.selected = info.entries.iter().map(|entry| entry.index).collect();
+                self.playlist.entries = info.entries;
+                if !info.options.is_empty() {
+                    self.playlist.quality_options = info.options;
+                }
+                if !self
+                    .playlist
+                    .quality_options
+                    .iter()
+                    .any(|option| option.value == self.playlist.quality)
+                {
+                    self.playlist.quality = "best".to_string();
+                }
+                self.set_playlist_status(format!(
+                    "Loaded {} item(s) from '{}'.",
+                    self.playlist.entries.len(),
+                    info.title
+                ));
+                self.show_toast(format!("Playlist loaded: {} item(s).", self.playlist.entries.len()), theme::SUCCESS);
+            }
+            Err(message) => {
+                self.set_playlist_status(format!("Playlist load failed: {message}"));
+                self.show_toast("Playlist load failed.", theme::ERROR);
+            }
+        }
+    }
+
+    pub fn select_all_playlist_items(&mut self) {
+        self.playlist.selected = self.playlist.entries.iter().map(|entry| entry.index).collect();
+        let count = self.playlist.selected.len();
+        self.set_playlist_status(format!("Selected {count} item(s)."));
+    }
+
+    pub fn clear_playlist_selection(&mut self) {
+        self.playlist.selected.clear();
+        self.set_playlist_status("Selection cleared.");
+    }
+
+    // -------------------------------------------------------------- downloads
+
+    fn build_request(
+        &self,
+        url: String,
+        mode: DownloadMode,
+        quality: String,
+        save_dir: PathBuf,
+        playlist_items: Option<String>,
+    ) -> DownloadRequest {
+        let settings = &self.state.settings;
+        DownloadRequest {
+            url,
+            mode,
+            quality,
+            save_dir,
+            playlist_items,
+            subtitles: settings.subtitles_enabled,
+            embed_subtitles: settings.embed_subtitles,
+            subtitles_langs: non_empty(&settings.subtitles_langs),
+            convert_subs: non_empty(&settings.convert_subs),
+            cookies_from_browser: non_empty(&settings.cookies_from_browser),
+            cookies_file: non_empty(&settings.cookies_file),
+            proxy: non_empty(&settings.proxy),
+            thumbnails: settings.thumbnails_enabled,
+            embed_thumbnail: settings.embed_thumbnail,
+            convert_thumbnails: non_empty(&settings.convert_thumbnails),
+            playlist_start: settings.playlist_start,
+            playlist_end: settings.playlist_end,
+            skip_unavailable: settings.skip_unavailable,
+            no_abort_on_error: settings.no_abort_on_error,
+            rate_limit: non_empty(&settings.rate_limit),
+            sleep_interval: settings.sleep_interval,
+            sleep_requests: settings.sleep_requests,
+            download_archive: non_empty(&settings.download_archive),
+            format_sort: non_empty(&settings.format_sort),
+            verbose: settings.verbose,
+            no_warnings: settings.no_warnings,
+            geobypass: settings.geobypass,
+            max_downloads: settings.max_downloads,
+            playlist_reverse: settings.playlist_reverse,
+            embed_chapters: settings.embed_chapters,
+            split_chapters: settings.split_chapters,
+            write_info_json: settings.write_info_json,
+            write_description: settings.write_description,
+            write_annotations: settings.write_annotations,
+            add_metadata: settings.add_metadata,
+            playlist_random: settings.playlist_random,
+            user_agent: non_empty(&settings.user_agent),
+            referer: non_empty(&settings.referer),
+            socket_timeout: settings.socket_timeout,
+            no_overwrites: settings.no_overwrites,
+            force_overwrites: settings.force_overwrites,
+            no_part: settings.no_part,
+        }
+    }
+
+    pub fn start_single_download(&mut self) {
+        self.state.url = self.text.media_url.trim().to_string();
+        if !is_valid_url(&self.state.url) {
+            self.set_status("Invalid URL. Please enter a valid link.");
+            self.show_toast("Invalid URL.", theme::ERROR);
+            return;
+        }
+        if self.state.media_title.is_empty() {
+            self.set_status("Please click Load Formats first.");
+            self.show_toast("Load formats before downloading.", theme::WARNING);
+            return;
+        }
+
+        let save_dir = ensure_download_directory(Some(self.state.save_directory.as_str()));
+        self.state.save_directory = save_dir.to_string_lossy().to_string();
+        self.text.save_dir = self.state.save_directory.clone();
+
+        let request = self.build_request(
+            self.state.url.clone(),
+            self.state.mode,
+            self.state.quality.clone(),
+            save_dir,
+            None,
+        );
+
+        let was_busy = self.downloader.is_busy();
+        self.state.progress = 0.0;
+        self.state.speed_text.clear();
+        self.state.eta_text.clear();
+        self.state.is_downloading = true;
+        self.logs.ytdlp.clear();
+        self.push_ytdlp_log(format!("Starting single download: {}", request.url));
+
+        if was_busy {
+            self.set_status("Queued behind the running download.");
+            self.show_toast("Queued behind the running download.", theme::INFO);
+        } else {
+            self.set_status("Starting download...");
+        }
+
+        let started = self.downloader.start(Job {
+            request,
+            context: DownloadContext::Single,
+        });
+
+        if !started {
+            self.state.is_downloading = false;
+            self.set_status("Unable to start download. Another task is active.");
+        }
+    }
+
+    pub fn start_playlist_download(&mut self) {
+        let url = self.playlist.url.trim().to_string();
+        if !is_valid_url(&url) {
+            self.set_playlist_status("Invalid playlist URL.");
+            return;
+        }
+        if self.playlist.entries.is_empty() {
+            self.set_playlist_status("Load playlist first.");
+            return;
+        }
+        if self.playlist.selected.is_empty() {
+            self.set_playlist_status("Select at least one playlist item.");
+            return;
+        }
+        if let (Some(start), Some(end)) = (self.state.settings.playlist_start, self.state.settings.playlist_end) {
+            if start > end {
+                self.set_playlist_status("Playlist start index must be <= end index.");
+                return;
+            }
+        }
+
+        let selected_expr = self
+            .playlist
+            .selected
+            .iter()
+            .map(|index| index.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let save_dir = ensure_download_directory(Some(self.state.playlist_save_directory.as_str()));
+        self.state.playlist_save_directory = save_dir.to_string_lossy().to_string();
+        self.text.playlist_save_dir = self.state.playlist_save_directory.clone();
+
+        let request = self.build_request(
+            url.clone(),
+            DownloadMode::Playlist,
+            self.playlist.quality.clone(),
+            save_dir,
+            Some(selected_expr.clone()),
+        );
+
+        let was_busy = self.downloader.is_busy();
+        self.playlist.progress = 0.0;
+        self.playlist.speed.clear();
+        self.playlist.eta.clear();
+        self.playlist.current_file = "-".to_string();
+        self.state.is_downloading = true;
+        self.logs.ytdlp.clear();
+        self.push_ytdlp_log(format!("Starting playlist download: {url}"));
+        self.push_ytdlp_log(format!("Selected playlist entries: {selected_expr}"));
+
+        if was_busy {
+            self.set_playlist_status("Queued behind the running download.");
+        } else {
+            self.playlist.live_status = "Starting playlist download...".to_string();
+            self.set_playlist_status(format!("Downloading {} selected item(s)...", self.playlist.selected.len()));
+        }
+
+        let started = self.downloader.start(Job {
+            request,
+            context: DownloadContext::Playlist,
+        });
+
+        if !started {
+            self.state.is_downloading = false;
+            self.set_playlist_status("Unable to start download. Another task is active.");
+        }
+    }
+
+    pub fn cancel_download(&mut self) {
+        self.downloader.cancel();
+        self.state.is_downloading = false;
+        self.state.speed_text.clear();
+        self.state.eta_text.clear();
+        self.playlist.speed.clear();
+        self.playlist.eta.clear();
+        self.set_status("Canceling download...");
+        self.show_toast("Canceling download...", theme::WARNING);
+    }
+
+    pub fn handle_download_event(&mut self, event: DownloadEvent) {
+        match event {
+            DownloadEvent::Log(line) => self.push_ytdlp_log(line),
+            DownloadEvent::Progress { context, info } => self.handle_progress(context, info),
+            DownloadEvent::Done { context, result } => self.handle_done(context, result),
+            DownloadEvent::Error { context, message } => self.handle_error(context, message),
+        }
+        self.state.is_downloading = self.downloader.is_busy() || self.downloader.queue_size() > 0;
+    }
+
+    fn handle_progress(&mut self, context: DownloadContext, info: ProgressInfo) {
+        let status_text = match info.status {
+            ProgressStatus::Downloading => format!("Downloading... {}%", (info.percent * 100.0) as i32),
+            ProgressStatus::Finished => "Processing downloaded media...".to_string(),
+            ProgressStatus::Postprocessing => "Post-processing with FFmpeg...".to_string(),
+        };
+        let filename = info.filename.as_ref().map(|path| {
+            Path::new(path)
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.clone())
+        });
+
+        match context {
+            DownloadContext::Playlist => {
+                if let Some(name) = filename {
+                    self.playlist.current_file = name;
+                }
+                self.playlist.progress = info.percent;
+                self.playlist.live_status = status_text;
+                self.playlist.speed = format_speed(info.speed);
+                self.playlist.eta = format_eta(info.eta);
+            }
+            DownloadContext::Single => {
+                self.state.progress = info.percent;
+                self.state.status_text = status_text;
+                self.state.speed_text = format_speed(info.speed);
+                self.state.eta_text = format_eta(info.eta);
+            }
+        }
+    }
+
+    fn handle_done(&mut self, context: DownloadContext, result: DownloadResult) {
+        self.push_ytdlp_log(format!("Result: {}", result.message));
+
+        match context {
+            DownloadContext::Playlist => {
+                if result.success {
+                    self.playlist.progress = 1.0;
+                }
+                self.playlist.speed.clear();
+                self.playlist.eta.clear();
+                self.playlist.live_status = result.message.clone();
+                self.playlist.current_file = "-".to_string();
+                self.set_playlist_status(result.message.clone());
+            }
+            DownloadContext::Single => {
+                if result.success {
+                    self.state.progress = 1.0;
+                }
+                self.state.speed_text.clear();
+                self.state.eta_text.clear();
+                self.state.status_text = result.message.clone();
+            }
+        }
+
+        if result.success {
+            self.append_history(context, &result.message);
+            self.show_toast("Download completed.", theme::SUCCESS);
+            self.view.result_dialog = Some(("Download Completed".to_string(), result.message));
+        } else {
+            self.view.result_dialog = Some(("Download Failed".to_string(), result.message));
+        }
+    }
+
+    fn handle_error(&mut self, context: DownloadContext, message: String) {
+        self.push_ytdlp_log(format!("ERROR: {message}"));
+        match context {
+            DownloadContext::Playlist => {
+                self.playlist.live_status = format!("Error: {message}");
+                self.playlist.speed.clear();
+                self.playlist.eta.clear();
+                self.playlist.current_file = "-".to_string();
+                self.set_playlist_status(format!("Error: {message}"));
+            }
+            DownloadContext::Single => {
+                self.state.reset_progress(&format!("Error: {message}"));
+            }
+        }
+        self.view.result_dialog = Some(("Download Error".to_string(), message));
+    }
+
+    fn append_history(&mut self, context: DownloadContext, message: &str) {
+        let is_playlist = context == DownloadContext::Playlist;
+        let url = if is_playlist {
+            self.playlist.url.trim().to_string()
+        } else {
+            self.state.url.clone()
+        };
+        let title = if is_playlist {
+            format!("Playlist download ({} item(s))", self.playlist.selected.len())
+        } else if self.state.media_title.is_empty() {
+            if url.is_empty() {
+                "Download".to_string()
+            } else {
+                url.clone()
+            }
+        } else {
+            self.state.media_title.clone()
+        };
+
+        let entry = HistoryEntry {
+            id: new_entry_id(),
+            timestamp: utc_timestamp(),
+            title,
+            platform: detect_platform_label(&url),
+            url,
+            mode: if is_playlist {
+                "playlist".to_string()
+            } else {
+                self.state.mode.as_str().to_string()
+            },
+            quality: if is_playlist {
+                self.playlist.quality.clone()
+            } else {
+                self.state.quality.clone()
+            },
+            save_directory: if is_playlist {
+                self.state.playlist_save_directory.clone()
+            } else {
+                self.state.save_directory.clone()
+            },
+            context: context.as_str().to_string(),
+            status: "success".to_string(),
+            message: message.to_string(),
+        };
+
+        self.state.push_history(entry);
+        self.save_history();
+    }
+
+    // ---------------------------------------------------------------- history
+
+    pub fn erase_history(&mut self) {
+        self.state.clear_history();
+        if let Err(error) = self.history_store.clear() {
+            self.set_status(format!("Failed to erase encrypted history: {error}"));
+        }
+        self.view.confirm_erase = false;
+        self.show_toast("History erased.", theme::INFO);
+        self.set_status("History erased.");
+    }
+
+    // ----------------------------------------------------------------- ffmpeg
+
+    pub fn refresh_ffmpeg_state(&mut self) {
+        let info = ffmpeg::detect();
+        let version = info.version.as_ref().map(|version| version.to_string());
+        self.ffmpeg.missing = !info.found;
+        self.ffmpeg.version = version.clone();
+        self.ffmpeg.hint = if info.found {
+            match version {
+                Some(version) => format!("FFmpeg {version} detected."),
+                None => "FFmpeg detected (version unknown).".to_string(),
+            }
+        } else {
+            ffmpeg::install_hint()
+        };
+        self.downloader
+            .set_ffmpeg_dir(info.bin_path.as_ref().and_then(|path| path.parent().map(PathBuf::from)));
+    }
+
+    pub fn recheck_ffmpeg(&mut self) {
+        self.refresh_ffmpeg_state();
+        let status = if self.ffmpeg.missing {
+            "FFmpeg still not detected in PATH.".to_string()
+        } else {
+            "FFmpeg detected.".to_string()
+        };
+        let color = theme::success_or_error(self.ffmpeg.missing);
+        self.set_status(status.clone());
+        self.show_toast(status, color);
+    }
+
+    pub fn request_ffmpeg_install(&mut self) {
+        if self.ffmpeg.running {
+            self.set_status("FFmpeg installation is already running.");
+            return;
+        }
+        if !self.ffmpeg.missing {
+            self.set_status("FFmpeg is already installed.");
+            return;
+        }
+        if !self.ffmpeg.supported {
+            self.show_toast(
+                "Automatic FFmpeg installation is not available on this platform.",
+                theme::ERROR,
+            );
+            return;
+        }
+
+        match ffmpeg::install_plan() {
+            Ok(plan) => self.view.ffmpeg_confirm = Some(plan),
+            Err(message) => {
+                self.show_toast(message.clone(), theme::ERROR);
+                self.set_status(message);
+            }
+        }
+    }
+
+    pub fn confirm_ffmpeg_install(&mut self) {
+        let Some(plan) = self.view.ffmpeg_confirm.take() else {
+            return;
+        };
+
+        if ffmpeg::plan_requires_password(&plan) {
+            self.pending_install_plan = Some(plan);
+            self.view.ffmpeg_password = Some(String::new());
+            self.view.password_error = None;
+            return;
+        }
+
+        self.start_ffmpeg_worker(plan, None);
+    }
+
+    pub fn submit_ffmpeg_password(&mut self) {
+        let password = self.view.ffmpeg_password.clone().unwrap_or_default();
+        if let Err(error) = ffmpeg::validate_password(&password) {
+            self.view.password_error = Some(error);
+            return;
+        }
+
+        self.view.ffmpeg_password = None;
+        self.view.password_error = None;
+        if let Some(plan) = self.pending_install_plan.take() {
+            self.start_ffmpeg_worker(plan, Some(password));
+        }
+    }
+
+    pub fn cancel_ffmpeg_password(&mut self) {
+        self.view.ffmpeg_password = None;
+        self.view.password_error = None;
+        self.pending_install_plan = None;
+        self.set_status("Installation canceled.");
+    }
+
+    fn start_ffmpeg_worker(&mut self, plan: Vec<InstallStep>, password: Option<String>) {
+        self.ffmpeg.running = true;
+        self.logs.ffmpeg_install.clear();
+        self.push_ffmpeg_log("Starting FFmpeg installation...");
+        self.view.log_window = Some(LogKind::Ffmpeg);
+        self.set_status("Installing FFmpeg...");
+
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let total = plan.len();
+            for (index, step) in plan.iter().enumerate() {
+                let _ = tx.send(AppEvent::FfmpegLog(format!(
+                    "Installing FFmpeg ({}/{total})...",
+                    index + 1
+                )));
+                let _ = tx.send(AppEvent::FfmpegLog(format!("$ {}", step.display())));
+
+                let log_tx = tx.clone();
+                let result = ffmpeg::run_step(step, password.as_deref(), move |line| {
+                    let _ = log_tx.send(AppEvent::FfmpegLog(line));
+                });
+
+                if let Err(error) = result {
+                    let _ = tx.send(AppEvent::FfmpegLog(format!("ERROR: {error}")));
+                    let _ = tx.send(AppEvent::FfmpegFinished(Err(error)));
+                    return;
+                }
+                let _ = tx.send(AppEvent::FfmpegLog("Command finished successfully."));
+            }
+
+            let _ = tx.send(AppEvent::FfmpegFinished(Ok("Install commands finished.".to_string())));
+        });
+    }
+
+    pub fn handle_ffmpeg_finished(&mut self, result: Result<String, String>) {
+        self.ffmpeg.running = false;
+        self.pending_install_plan = None;
+        self.refresh_ffmpeg_state();
+
+        match result {
+            Ok(_) if !self.ffmpeg.missing => {
+                self.push_ffmpeg_log("FFmpeg installed and detected in PATH.");
+                self.set_status("FFmpeg installed and detected.");
+                self.show_toast("FFmpeg installed successfully.", theme::SUCCESS);
+            }
+            Ok(_) => {
+                self.push_ffmpeg_log("Install completed, but ffmpeg was not detected in PATH.");
+                self.set_status("Install command completed, but ffmpeg is still not in PATH. Restart the app or add FFmpeg to PATH.");
+                self.show_toast("FFmpeg not yet detected in PATH.", theme::ERROR);
+            }
+            Err(error) => {
+                self.push_ffmpeg_log(format!("ERROR: {error}"));
+                self.set_status(format!("FFmpeg install failed: {error}"));
+                self.show_toast(format!("FFmpeg install failed: {error}"), theme::ERROR);
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------- yt-dlp
+
+    pub fn update_ytdlp(&mut self) {
+        self.set_status("Updating yt-dlp...");
+        let ytdlp = self.ytdlp.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = ytdlp.update();
+            let _ = tx.send(AppEvent::YtdlpUpdated(result));
+        });
+    }
+
+    // --------------------------------------------------------------- settings
+
+    pub fn sync_settings_from_buffers(&mut self) {
+        let buffer = &self.text;
+        let settings = &mut self.state.settings;
+        settings.subtitles_langs = buffer.subtitles_langs.trim().to_string();
+        settings.cookies_file = buffer.cookies_file.trim().to_string();
+        settings.proxy = buffer.proxy.trim().to_string();
+        settings.playlist_start = parse_positive_int(&buffer.playlist_start);
+        settings.playlist_end = parse_positive_int(&buffer.playlist_end);
+        settings.rate_limit = buffer.rate_limit.trim().to_string();
+        settings.sleep_interval = parse_optional_float(&buffer.sleep_interval);
+        settings.sleep_requests = parse_optional_float(&buffer.sleep_requests);
+        settings.download_archive = buffer.download_archive.trim().to_string();
+        settings.format_sort = buffer.format_sort.trim().to_string();
+        settings.max_downloads = parse_positive_int(&buffer.max_downloads);
+        settings.user_agent = buffer.user_agent.trim().to_string();
+        settings.referer = buffer.referer.trim().to_string();
+        settings.socket_timeout = parse_optional_float(&buffer.socket_timeout);
+    }
+
+    pub fn reset_settings(&mut self) {
+        self.state.settings = Settings::default();
+        self.reload_settings_buffers();
+        self.save_settings();
+        self.set_status("Settings reset to defaults.");
+        self.show_toast("Settings reset to defaults.", theme::INFO);
+    }
+
+    // ---------------------------------------------------------------- folders
+
+    pub fn open_save_folder(&mut self, for_playlist: bool) {
+        let configured = if for_playlist {
+            self.state.playlist_save_directory.clone()
+        } else {
+            self.state.save_directory.clone()
+        };
+        let folder = ensure_download_directory(Some(configured.as_str()));
+
+        match crate::platform::open_in_file_manager(&folder) {
+            Ok(()) => {
+                let message = format!("Opening folder: {}", folder.display());
+                if for_playlist {
+                    self.set_playlist_status(message);
+                } else {
+                    self.set_status(message);
+                }
+            }
+            Err(error) => {
+                let message = format!("Open folder failed: {error}");
+                if for_playlist {
+                    self.set_playlist_status(message.clone());
+                } else {
+                    self.set_status(message.clone());
+                }
+                self.show_toast(message, theme::ERROR);
+            }
+        }
+    }
+
+    pub fn open_folder_picker(&mut self, for_playlist: bool) {
+        let current = if for_playlist {
+            self.state.playlist_save_directory.clone()
+        } else {
+            self.state.save_directory.clone()
+        };
+        let current = PathBuf::from(current);
+
+        self.view.folder_picker = Some(FolderPicker {
+            for_playlist,
+            input: current.to_string_lossy().to_string(),
+            current,
+            entries: Vec::new(),
+            error: None,
+        });
+        self.refresh_folder_picker();
+    }
+
+    pub fn refresh_folder_picker(&mut self) {
+        let Some(picker) = self.view.folder_picker.as_mut() else {
+            return;
+        };
+
+        match std::fs::read_dir(&picker.current) {
+            Ok(read_dir) => {
+                let mut entries: Vec<PathBuf> = read_dir
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir())
+                    .collect();
+                entries.sort();
+                picker.entries = entries;
+                picker.error = None;
+            }
+            Err(error) => {
+                picker.entries.clear();
+                picker.error = Some(error.to_string());
+            }
+        }
+    }
+
+    pub fn navigate_folder_picker(&mut self, target: PathBuf) {
+        if let Some(picker) = self.view.folder_picker.as_mut() {
+            picker.current = target;
+            picker.input = picker.current.to_string_lossy().to_string();
+        }
+        self.refresh_folder_picker();
+    }
+
+    pub fn close_folder_picker(&mut self) {
+        self.view.folder_picker = None;
+    }
+
+    pub fn apply_picked_folder(&mut self) {
+        let Some(picker) = self.view.folder_picker.take() else {
+            return;
+        };
+
+        let requested = picker.input.clone();
+        let (normalized, used_fallback) = resolve_download_directory(Some(requested.as_str()));
+        let path_text = normalized.to_string_lossy().to_string();
+
+        if picker.for_playlist {
+            self.state.playlist_save_directory = path_text.clone();
+            self.text.playlist_save_dir = path_text;
+            let message = if used_fallback {
+                format!("Cannot use '{requested}'. Using folder: {}", normalized.display())
+            } else {
+                "Playlist save folder updated.".to_string()
+            };
+            self.set_playlist_status(message);
+        } else {
+            self.state.save_directory = path_text.clone();
+            self.text.save_dir = path_text;
+            let message = if used_fallback {
+                format!("Cannot use '{requested}'. Using folder: {}", normalized.display())
+            } else {
+                "Save folder updated.".to_string()
+            };
+            self.set_status(message);
+        }
+    }
+}
+
+pub fn open_url_logged(app: &mut StreamNestApp, url: &str) {
+    if let Err(error) = crate::platform::open_url(url) {
+        app.show_toast(format!("Unable to open browser: {error}"), theme::ERROR);
+    }
+}
