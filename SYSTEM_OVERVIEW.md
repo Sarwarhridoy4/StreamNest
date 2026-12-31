@@ -230,8 +230,9 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
   `StartupWMClass` in the desktop entry so docks and alt-tab show the StreamNest icon.
 - Toasts are an anchored `Area` with 3.2 s expiry.
 - `services/runtime.rs` detects/installs JS runtimes (wiki version bounds, bun capped at 1.3.14),
-  keeps yt-dlp current, enables `--remote-components ejs:github`, gates pre-2025.11.12 builds and
-  detects supported browsers; `services/bridge.rs` accepts links from the bundled Chromium/Firefox extension over a
+  keeps yt-dlp current, enables `--remote-components ejs:github`, gates pre-2025.11.12 builds,
+  detects supported browsers and normalises `--cookies-from-browser BROWSER[+KEYRING]` (installing
+  Python's `secretstorage` with `python3 -m pip` for GNOME-keyring cookies on distro/PyPI builds); `services/bridge.rs` accepts links from the bundled Chromium/Firefox extension over a
   loopback-only HTTP endpoint. Both feed `AppEvent`s handled by `pump_events`.
 
 ---
@@ -275,6 +276,9 @@ display, network, yt-dlp or ffmpeg.
 | `.msi` | `packaging/wix/main.wxs` + WiX (`candle`/`light`) | `%ProgramFiles%\StreamNest\streamnest.exe`, Start-menu shortcut, ARP entry |
 
 All four are produced by `.github/workflows/release.yml` on a `v*` tag push and attached to the GitHub
-release by a single publish job. Nothing in the build or runtime path requires a Python interpreter: the
-app shells out to the standalone `yt-dlp` executable (`services/ytdlp.rs` locates it on `PATH`, honours
-`STREAMNEST_YTDLP`, and otherwise downloads the official build into `<state dir>/tools/`).
+release by a single publish job. Neither the build nor the app's core requires Python: the app shells
+out to the standalone `yt-dlp` executable (`services/ytdlp.rs` locates it on `PATH`, honours
+`STREAMNEST_YTDLP`, and otherwise downloads the official build into `<state dir>/tools/`). Python 3 is
+used opportunistically via `python3 -m pip` only to install the optional `secretstorage` dependency
+when a distro/PyPI yt-dlp build needs GNOME-keyring cookie decryption; unzip/Python zipfile is also
+one of the fallbacks for extracting the Deno download.

@@ -10,11 +10,16 @@
 //! * The runtime must be on PATH (or next to `yt-dlp.exe` on Windows), otherwise a path is
 //!   required; the official standalone/zipimport binaries bundle `yt-dlp-ejs`, other installs
 //!   need `--remote-components ejs:github` (or `ejs:npm` with deno/bun).
-//! * `--cookies-from-browser` supports `brave, chrome, chromium, edge, firefox, opera, safari,
-//!   vivaldi, whale`.
+//! * `--cookies-from-browser BROWSER[+KEYRING][:PROFILE][::CONTAINER]` supports
+//!   `brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale` and the Linux
+//!   keyrings `basictext, gnomekeyring, kwallet, kwallet5, kwallet6`. Chromium cookies on GNOME
+//!   need the Python `secretstorage` module (bundled in official standalone builds); StreamNest
+//!   installs it with `python3 -m pip` when a PyPI/distro build needs it, and otherwise uses the
+//!   documented `+basictext` keyring or `--no-cookies-from-browser` / `--no-cookies` fallback.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::platform;
 use crate::services::ytdlp::YtDlp;
@@ -230,6 +235,310 @@ pub const SUPPORTED_BROWSERS: [&str; 9] = [
     "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale",
 ];
 
+/// Linux keyrings accepted by `--cookies-from-browser` (official README/options.py).
+pub const SUPPORTED_KEYRINGS: [&str; 5] = [
+    "basictext",
+    "gnomekeyring",
+    "kwallet",
+    "kwallet5",
+    "kwallet6",
+];
+
+/// Browsers whose Linux cookies are encrypted with an OS keyring.
+const CHROMIUM_COOKIE_BROWSERS: [&str; 7] = [
+    "brave", "chrome", "chromium", "edge", "opera", "vivaldi", "whale",
+];
+
+/// Result of normalizing the saved browser-cookie setting into an official yt-dlp flag value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CookieSetup {
+    /// `BROWSER[+KEYRING][:PROFILE][::CONTAINER]`, or `None` to use `--no-cookies-from-browser`.
+    pub browser: Option<String>,
+    /// Why the value was adjusted (shown in Quick setup and the yt-dlp log).
+    pub note: String,
+}
+
+/// True when a yt-dlp stderr line describes a browser-cookie/keyring failure.
+pub fn is_cookie_failure(text: &str) -> bool {
+    let value = text.to_ascii_lowercase();
+    [
+        "secretstorage",
+        "failed to load cookies",
+        "failed to decrypt cookie",
+        "cannot decrypt v11 cookies",
+        "kwallet-query",
+        "cookies-from-browser",
+        "cookies from browser",
+        "could not find cookies",
+        "no key found",
+    ]
+    .iter()
+    .any(|needle| value.contains(needle))
+}
+
+/// Mirrors yt-dlp's `_choose_linux_keyring` (yt_dlp/cookies.py) for the detected desktop.
+fn keyring_for_desktop(
+    desktop: &str,
+    session: &str,
+    kde_version: &str,
+    gnome_session: bool,
+) -> &'static str {
+    let kde_keyring = |version: &str| match version {
+        "5" => "kwallet5",
+        "6" => "kwallet6",
+        _ => "kwallet",
+    };
+    for part in desktop.split(':').map(str::trim) {
+        match part {
+            "Unity" | "GNOME" | "X-Cinnamon" | "Deepin" | "Pantheon" | "UKUI" | "XFCE" => {
+                return "gnomekeyring"
+            }
+            "KDE" => return kde_keyring(kde_version),
+            "LXQt" => return "basictext",
+            _ => {}
+        }
+    }
+    if session == "deepin" || session == "mate" || session == "gnome" {
+        return "gnomekeyring";
+    }
+    if session == "kde4" || session == "kde-plasma" || session == "kde" {
+        return kde_keyring(if kde_version.is_empty() {
+            "4"
+        } else {
+            kde_version
+        });
+    }
+    if session == "xfce" || session == "xubuntu" || session == "ukui" {
+        return "gnomekeyring";
+    }
+    if gnome_session {
+        return "gnomekeyring";
+    }
+    // Unknown desktops use Chromium's basic-text backend, like yt-dlp.
+    "basictext"
+}
+
+fn linux_keyring() -> &'static str {
+    keyring_for_desktop(
+        &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        &std::env::var("DESKTOP_SESSION").unwrap_or_default(),
+        &std::env::var("KDE_SESSION_VERSION").unwrap_or_default(),
+        std::env::var_os("GNOME_DESKTOP_SESSION_ID").is_some(),
+    )
+}
+
+/// 0 = not checked, 1 = available, 2 = unavailable.
+static SECRETSTORAGE_CACHE: AtomicU8 = AtomicU8::new(0);
+
+fn python_program() -> Option<PathBuf> {
+    ["python3", "python", "python3.exe", "python.exe"]
+        .iter()
+        .find_map(|name| platform::which(name))
+}
+
+fn python_has_secretstorage() -> bool {
+    python_program()
+        .map(|python| {
+            Command::new(python)
+                .args(["-c", "import secretstorage"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
+/// Official standalone/PyInstaller builds bundle `secretstorage`; PyPI/distro builds need the
+/// Python module. This is cached because Quick setup renders every frame.
+pub fn secretstorage_available() -> bool {
+    if YtDlp::locate()
+        .program()
+        .map(|path| path.starts_with(YtDlp::managed_dir()))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    match SECRETSTORAGE_CACHE.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let available = python_has_secretstorage();
+            SECRETSTORAGE_CACHE.store(if available { 1 } else { 2 }, Ordering::Relaxed);
+            available
+        }
+    }
+}
+
+/// Installs the documented Python dependency so Chromium cookies on GNOME can be decrypted.
+/// Uses `python3 -m pip install --user secretstorage`, with `--break-system-packages` for
+/// PEP 668 managed distributions.
+pub fn install_secretstorage() -> Result<String, String> {
+    if secretstorage_available() {
+        return Ok(
+            "secretstorage is already available (bundled in the official yt-dlp build)."
+                .to_string(),
+        );
+    }
+    let python = python_program()
+        .ok_or_else(|| "Python 3 is not available to install secretstorage".to_string())?;
+    let mut errors: Vec<String> = Vec::new();
+    for extra in [&["--user"][..], &["--user", "--break-system-packages"][..]] {
+        let mut args = vec!["-m", "pip", "install"];
+        args.extend_from_slice(extra);
+        args.push("secretstorage");
+        match Command::new(&python)
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                if python_has_secretstorage() {
+                    SECRETSTORAGE_CACHE.store(1, Ordering::Relaxed);
+                    return Ok(
+                        "Installed Python secretstorage so --cookies-from-browser can read the GNOME keyring."
+                            .to_string(),
+                    );
+                }
+                errors.push("pip finished but secretstorage still cannot be imported".to_string());
+            }
+            Ok(output) => errors.push(
+                String::from_utf8_lossy(&output.stderr)
+                    .lines()
+                    .rev()
+                    .find(|line| !line.trim().is_empty())
+                    .unwrap_or("pip install failed")
+                    .trim()
+                    .to_string(),
+            ),
+            Err(err) => errors.push(err.to_string()),
+        }
+    }
+    SECRETSTORAGE_CACHE.store(2, Ordering::Relaxed);
+    Err(errors
+        .into_iter()
+        .find(|message| !message.is_empty())
+        .unwrap_or_else(|| "pip install secretstorage failed".to_string()))
+}
+
+/// Splits the official `BROWSER[+KEYRING][:PROFILE][::CONTAINER]` syntax.
+fn split_cookie_spec(spec: &str) -> (String, Option<String>, &str) {
+    let (head, suffix) = match spec.find(':') {
+        Some(index) => (&spec[..index], &spec[index..]),
+        None => (spec, ""),
+    };
+    let (browser, keyring) = match head.split_once('+') {
+        Some((browser, keyring)) => (browser.trim(), Some(keyring.trim().to_ascii_lowercase())),
+        None => (head.trim(), None),
+    };
+    (browser.to_ascii_lowercase(), keyring, suffix)
+}
+
+/// Pure normalization so keyring choice is testable without touching the environment.
+fn normalize_cookie_spec(
+    spec: &str,
+    linux: bool,
+    chosen_keyring: &str,
+    secretstorage: bool,
+    kwallet_query: bool,
+) -> CookieSetup {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return CookieSetup::default();
+    }
+    let (browser, explicit_keyring, suffix) = split_cookie_spec(spec);
+    if !SUPPORTED_BROWSERS.contains(&browser.as_str()) {
+        return CookieSetup {
+            browser: None,
+            note: format!(
+                "Unsupported browser \"{browser}\" for --cookies-from-browser; browser cookies are off."
+            ),
+        };
+    }
+
+    let mut note = String::new();
+    let value = if linux && CHROMIUM_COOKIE_BROWSERS.contains(&browser.as_str()) {
+        let explicit_requested = explicit_keyring.is_some();
+        let mut keyring = explicit_keyring
+            .as_deref()
+            .filter(|value| SUPPORTED_KEYRINGS.contains(value))
+            .map(str::to_string)
+            .unwrap_or_else(|| chosen_keyring.to_string());
+        if keyring == "gnomekeyring" && !secretstorage {
+            keyring = "basictext".to_string();
+            note =
+                "GNOME keyring cookies need Python's secretstorage module; using the documented \
+                    +basictext keyring instead (some encrypted cookies may be skipped). Press \
+                    \"Detect & fix automatically\" to install secretstorage with Python."
+                    .to_string();
+        } else if keyring == "basictext"
+            && !explicit_requested
+            && chosen_keyring == "gnomekeyring"
+            && secretstorage
+        {
+            // An automatic fallback can be upgraded once Python's module is installed.
+            keyring = "gnomekeyring".to_string();
+        }
+        if keyring.starts_with("kwallet") && !kwallet_query {
+            keyring = "basictext".to_string();
+            note = "KWallet needs the kwallet-query command; using the documented +basictext \
+                    keyring instead."
+                .to_string();
+        }
+        format!("{browser}+{keyring}{suffix}")
+    } else {
+        if explicit_keyring.is_some() {
+            note = "KEYRING only applies to Chromium cookies on Linux; it was ignored.".to_string();
+        }
+        format!("{browser}{suffix}")
+    };
+    CookieSetup {
+        browser: Some(value),
+        note,
+    }
+}
+
+/// True when the configured cookies need the GNOME keyring (and therefore secretstorage).
+pub fn cookies_need_secretstorage(spec: &str) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let (browser, explicit_keyring, _) = split_cookie_spec(spec.trim());
+    if !CHROMIUM_COOKIE_BROWSERS.contains(&browser.as_str()) {
+        return false;
+    }
+    explicit_keyring.unwrap_or_else(|| linux_keyring().to_string()) == "gnomekeyring"
+}
+
+/// Normalizes the saved setting with the keyring that yt-dlp would actually choose.
+pub fn cookie_setup(settings: &Settings) -> CookieSetup {
+    normalize_cookie_spec(
+        &settings.cookies_from_browser,
+        cfg!(target_os = "linux"),
+        linux_keyring(),
+        secretstorage_available(),
+        platform::which("kwallet-query").is_some(),
+    )
+}
+
+/// Official cookie flags shared by metadata dumps. `--no-cookies-from-browser` and `--no-cookies`
+/// are explicit so a broken keyring can never be silently reapplied by a config file.
+pub fn cookie_args(settings: &Settings) -> Vec<String> {
+    let mut args = match cookie_setup(settings).browser {
+        Some(value) => vec!["--cookies-from-browser".to_string(), value],
+        None => vec!["--no-cookies-from-browser".to_string()],
+    };
+    if settings.cookies_file.trim().is_empty() {
+        args.push("--no-cookies".to_string());
+    } else {
+        args.push("--cookies".to_string());
+        args.push(settings.cookies_file.trim().to_string());
+    }
+    args
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment {
     pub runtimes: Vec<JsRuntime>,
@@ -270,6 +579,15 @@ impl Environment {
 
     pub fn first_browser(&self) -> Option<&Browser> {
         self.browsers.first()
+    }
+
+    /// Cookie source needing the fewest extra dependencies (Firefox/Safari need no keyring).
+    pub fn best_cookie_browser(&self) -> Option<&Browser> {
+        self.browsers
+            .iter()
+            .find(|browser| browser.key == "firefox")
+            .or_else(|| self.browsers.iter().find(|browser| browser.key == "safari"))
+            .or_else(|| self.browsers.first())
     }
 }
 
@@ -580,14 +898,7 @@ pub fn extractor_args(settings: &Settings, environment: &Environment) -> Vec<Str
         }
     }
     args.extend(remote_component_args(&settings.remote_components));
-    if !settings.cookies_from_browser.trim().is_empty() {
-        args.push("--cookies-from-browser".to_string());
-        args.push(settings.cookies_from_browser.trim().to_string());
-    }
-    if !settings.cookies_file.trim().is_empty() {
-        args.push("--cookies".to_string());
-        args.push(settings.cookies_file.trim().to_string());
-    }
+    args.extend(cookie_args(settings));
     if !settings.proxy.trim().is_empty() {
         args.push("--proxy".to_string());
         args.push(settings.proxy.trim().to_string());
@@ -770,7 +1081,7 @@ fn extract_zip(archive: &Path, dir: &Path) -> Result<(), String> {
 
 /// Installs/updates what is needed for a ready-to-use app, then re-detects everything.
 /// Runs on a worker thread; never touches egui state.
-pub fn auto_setup() -> SetupReport {
+pub fn auto_setup(cookie_spec: &str) -> SetupReport {
     let mut report = SetupReport::default();
 
     let located = YtDlp::locate();
@@ -822,6 +1133,31 @@ pub fn auto_setup() -> SetupReport {
         "EJS solver scripts enabled with --remote-components ejs:github (official EJS wiki)."
             .to_string(),
     );
+    // The official standalone build bundles secretstorage; PyPI/distro builds need the Python
+    // module to read GNOME-keyring Chromium cookies ("python3 -m pip install secretstorage").
+    if cookies_need_secretstorage(cookie_spec) && !secretstorage_available() {
+        match install_secretstorage() {
+            Ok(message) => report.actions.push(message),
+            Err(error) => report.errors.push(format!(
+                "Could not install Python secretstorage: {error}. StreamNest will use the                  +basictext keyring or retry without browser cookies."
+            )),
+        }
+    }
+    let cookie = normalize_cookie_spec(
+        cookie_spec,
+        cfg!(target_os = "linux"),
+        linux_keyring(),
+        secretstorage_available(),
+        platform::which("kwallet-query").is_some(),
+    );
+    if let Some(value) = &cookie.browser {
+        report.actions.push(format!(
+            "Browser cookies configured as --cookies-from-browser {value}."
+        ));
+    }
+    if !cookie.note.is_empty() {
+        report.errors.push(cookie.note);
+    }
     if environment.browsers.is_empty() {
         report
             .errors
@@ -1003,5 +1339,106 @@ mod tests {
             assert!(url.ends_with(".zip"));
             assert!(!url.contains("denort"));
         }
+    }
+
+    #[test]
+    fn detects_cookie_failures_from_yt_dlp_output() {
+        assert!(is_cookie_failure(
+            "ERROR: secretstorage not available as the `secretstorage` module is not installed"
+        ));
+        assert!(is_cookie_failure(
+            "WARNING: failed to decrypt cookie (AES-CBC) because UTF-8 decoding failed"
+        ));
+        assert!(is_cookie_failure("ERROR: failed to load cookies"));
+        assert!(!is_cookie_failure("ERROR: HTTP Error 403: Forbidden"));
+    }
+
+    #[test]
+    fn chooses_keyrings_like_yt_dlp_cookies_py() {
+        assert_eq!(keyring_for_desktop("GNOME", "", "", false), "gnomekeyring");
+        assert_eq!(keyring_for_desktop("KDE", "kde", "6", false), "kwallet6");
+        assert_eq!(keyring_for_desktop("KDE", "kde", "5", false), "kwallet5");
+        assert_eq!(keyring_for_desktop("LXQt", "", "", false), "basictext");
+        assert_eq!(
+            keyring_for_desktop("unknown:desktop", "", "", false),
+            "basictext"
+        );
+        assert_eq!(keyring_for_desktop("", "gnome", "", false), "gnomekeyring");
+        assert_eq!(keyring_for_desktop("", "", "", true), "gnomekeyring");
+    }
+
+    #[test]
+    fn gnome_keyring_cookies_use_secretstorage_or_basictext() {
+        let setup = normalize_cookie_spec("chrome", true, "gnomekeyring", false, false);
+        assert_eq!(setup.browser.as_deref(), Some("chrome+basictext"));
+        assert!(setup.note.contains("secretstorage"));
+        #[cfg(target_os = "linux")]
+        assert!(cookies_need_secretstorage("chrome+gnomekeyring"));
+        #[cfg(target_os = "linux")]
+        assert!(!cookies_need_secretstorage("chrome+basictext"));
+
+        let setup = normalize_cookie_spec("chrome", true, "gnomekeyring", true, false);
+        assert_eq!(setup.browser.as_deref(), Some("chrome+gnomekeyring"));
+        assert!(setup.note.is_empty());
+    }
+
+    #[test]
+    fn automatic_basictext_fallback_upgrades_after_python_install() {
+        let setup = normalize_cookie_spec("chrome", true, "gnomekeyring", true, false);
+        assert_eq!(setup.browser.as_deref(), Some("chrome+gnomekeyring"));
+        let explicit = normalize_cookie_spec("chrome+basictext", true, "gnomekeyring", true, false);
+        assert_eq!(explicit.browser.as_deref(), Some("chrome+basictext"));
+    }
+
+    #[test]
+    fn cookie_spec_preserves_profile_container_and_keyring() {
+        let setup = normalize_cookie_spec(
+            "firefox:my-profile::none",
+            true,
+            "gnomekeyring",
+            false,
+            false,
+        );
+        assert_eq!(setup.browser.as_deref(), Some("firefox:my-profile::none"));
+        let setup = normalize_cookie_spec(
+            "chrome+basictext:Default::work",
+            true,
+            "gnomekeyring",
+            false,
+            false,
+        );
+        assert_eq!(
+            setup.browser.as_deref(),
+            Some("chrome+basictext:Default::work")
+        );
+        let setup = normalize_cookie_spec("firefox+gnomekeyring", true, "gnomekeyring", true, true);
+        assert_eq!(setup.browser.as_deref(), Some("firefox"));
+        assert!(setup.note.contains("KEYRING"));
+    }
+
+    #[test]
+    fn kwallet_and_unknown_browsers_get_safe_fallbacks() {
+        let setup = normalize_cookie_spec("chrome", true, "kwallet6", false, false);
+        assert_eq!(setup.browser.as_deref(), Some("chrome+basictext"));
+        assert!(setup.note.contains("kwallet-query"));
+        let setup = normalize_cookie_spec("not-a-browser", true, "gnomekeyring", false, false);
+        assert_eq!(setup.browser, None);
+        assert!(setup.note.contains("Unsupported browser"));
+    }
+
+    #[test]
+    fn cookie_args_disable_bad_cookie_sources_explicitly() {
+        let mut settings = Settings::default();
+        let args = cookie_args(&settings);
+        assert!(args.contains(&"--no-cookies-from-browser".to_string()));
+        assert!(args.contains(&"--no-cookies".to_string()));
+
+        settings.cookies_from_browser = "chromium".to_string();
+        settings.cookies_file = "/tmp/cookies.txt".to_string();
+        let args = cookie_args(&settings);
+        assert!(args.contains(&"--cookies-from-browser".to_string()));
+        assert!(args.contains(&"--cookies".to_string()));
+        assert!(args.contains(&"/tmp/cookies.txt".to_string()));
+        assert!(!args.contains(&"--no-cookies-from-browser".to_string()));
     }
 }

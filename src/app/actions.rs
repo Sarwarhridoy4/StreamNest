@@ -23,6 +23,15 @@ use crate::utils::file_manager::{
 };
 use crate::utils::validators::{is_valid_url, sanitize_filename_component};
 
+/// True when recent yt-dlp log lines report an actual cookie/keyring error or warning.
+fn cookie_failure_in_log(lines: &[String]) -> bool {
+    lines.iter().rev().take(120).any(|line| {
+        let lower = line.to_ascii_lowercase();
+        (lower.contains("error:") || lower.contains("warning:"))
+            && runtime::is_cookie_failure(&lower)
+    })
+}
+
 fn non_empty(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -65,6 +74,13 @@ impl StreamNestApp {
         self.state.is_fetching_formats = false;
         match result {
             Ok(info) => {
+                if let Some(notice) = &info.notice {
+                    self.push_ytdlp_log(format!("COOKIES: {notice}"));
+                    self.show_toast(
+                        "Browser cookies were unavailable; formats loaded without them.",
+                        theme::WARNING,
+                    );
+                }
                 self.state.media_title = info.title;
                 self.state.thumbnail_url = info.thumbnail;
                 self.state.media_uploader = info.uploader;
@@ -220,6 +236,13 @@ impl StreamNestApp {
         self.playlist.loading = false;
         match result {
             Ok(info) => {
+                if let Some(notice) = &info.notice {
+                    self.push_ytdlp_log(format!("COOKIES: {notice}"));
+                    self.show_toast(
+                        "Browser cookies were unavailable; playlist loaded without them.",
+                        theme::WARNING,
+                    );
+                }
                 self.playlist.selected = info.entries.iter().map(|entry| entry.index).collect();
                 self.playlist.entries = info.entries;
                 if !info.options.is_empty() {
@@ -287,7 +310,7 @@ impl StreamNestApp {
             embed_subtitles: settings.embed_subtitles,
             subtitles_langs: non_empty(&settings.subtitles_langs),
             convert_subs: non_empty(&settings.convert_subs),
-            cookies_from_browser: non_empty(&settings.cookies_from_browser),
+            cookies_from_browser: runtime::cookie_setup(settings).browser,
             cookies_file: non_empty(&settings.cookies_file),
             proxy: non_empty(&settings.proxy),
             thumbnails: settings.thumbnails_enabled,
@@ -569,6 +592,29 @@ impl StreamNestApp {
             .collect();
         let has = |needle: &str| tail.iter().any(|line| line.contains(needle));
 
+        if cookie_failure_in_log(&self.logs.ytdlp) {
+            return Some(
+                "Chromium cookies on Linux need a keyring. Per the yt-dlp docs, use \
+                 --cookies-from-browser BROWSER[+KEYRING] with basictext, gnomekeyring, kwallet, \
+                 kwallet5 or kwallet6; the GNOME keyring needs Python's secretstorage module. \
+                 Press \"Fix automatically\" to install secretstorage with Python (or disable \
+                 browser cookies and retry with --no-cookies-from-browser / --no-cookies), or \
+                 choose a keyring in Settings -> Quick setup."
+                    .to_string(),
+            );
+        }
+        if has("has already been downloaded")
+            || has("error: postprocessing")
+            || (has("[metadata]") && has("yt-dlp exited with status"))
+        {
+            return Some(
+                "yt-dlp found an existing output file or failed while adding metadata to it. \
+                 StreamNest now names files with the documented --output template (title + id) \
+                 and only uses --embed-metadata when \"Add metadata\" is enabled. Press \
+                 \"Fix automatically\" to retry, or remove the stale file from your download folder."
+                    .to_string(),
+            );
+        }
         if has("http error 403") || has("403: forbidden") {
             return Some(
                 "The site rejected the media request (HTTP 403). YouTube needs a current yt-dlp \
@@ -940,8 +986,9 @@ impl StreamNestApp {
         self.setup.status =
             "Checking yt-dlp, JavaScript runtimes and installed browsers...".to_string();
         let tx = self.tx.clone();
+        let cookie_spec = self.state.settings.cookies_from_browser.clone();
         std::thread::spawn(move || {
-            let report = runtime::auto_setup();
+            let report = runtime::auto_setup(&cookie_spec);
             let _ = tx.send(AppEvent::AutoSetup(report));
         });
     }
@@ -950,6 +997,9 @@ impl StreamNestApp {
     pub fn fix_automatically(&mut self, context: DownloadContext) {
         self.view.result_dialog = None;
         self.setup.retry = Some(context);
+        if cookie_failure_in_log(&self.logs.ytdlp) {
+            self.setup.repair_cookies = true;
+        }
         self.start_auto_setup();
         self.show_toast("Detecting and installing what is missing...", theme::INFO);
     }
@@ -987,12 +1037,47 @@ impl StreamNestApp {
                 applied.push("JS runtime (automatic detection)".to_string());
             }
         }
-        // Only turn on browser cookies when a 403 / sign-in failure asked for the fix.
+        // Normalise the saved browser value into the documented
+        // BROWSER[+KEYRING][:PROFILE][::CONTAINER] syntax before any yt-dlp invocation.
+        let cookie = runtime::cookie_setup(&self.state.settings);
+        if let Some(value) = &cookie.browser {
+            let normalized = value.clone();
+            if normalized != self.state.settings.cookies_from_browser.trim() {
+                self.state.settings.cookies_from_browser = normalized.clone();
+                applied.push(format!("browser cookie keyring ({normalized})"));
+            }
+        } else if !self.state.settings.cookies_from_browser.trim().is_empty() {
+            self.state.settings.cookies_from_browser.clear();
+            applied.push("unsupported browser cookies disabled".to_string());
+        }
+        if !cookie.note.is_empty() {
+            self.push_ytdlp_log(format!("COOKIES: {}", cookie.note));
+        }
+        if self.setup.repair_cookies {
+            self.setup.repair_cookies = false;
+            let python_failed = report
+                .errors
+                .iter()
+                .any(|error| error.to_ascii_lowercase().contains("secretstorage"));
+            if python_failed && !self.state.settings.cookies_from_browser.trim().is_empty() {
+                self.state.settings.cookies_from_browser.clear();
+                applied.push("browser cookies disabled (keyring unavailable)".to_string());
+                self.push_ytdlp_log(
+                    "COOKIES: disabled browser cookies after the keyring failure; retrying \
+                     with --no-cookies-from-browser."
+                        .to_string(),
+                );
+            } else if runtime::secretstorage_available() {
+                applied.push("Python secretstorage (GNOME keyring)".to_string());
+            }
+        }
+        // Only turn on browser cookies when a 403 / sign-in failure asked for the fix, and
+        // prefer a browser that needs no OS keyring.
         if self.setup.retry.is_some()
             && self.state.settings.cookies_from_browser.trim().is_empty()
             && self.state.settings.cookies_file.trim().is_empty()
         {
-            if let Some(browser) = self.environment.first_browser() {
+            if let Some(browser) = self.environment.best_cookie_browser() {
                 self.state.settings.cookies_from_browser = browser.key.clone();
                 applied.push(format!("{} cookies", browser.label));
             }
