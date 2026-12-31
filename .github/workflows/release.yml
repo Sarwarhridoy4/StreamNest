@@ -243,7 +243,7 @@ jobs:
           mv build/extension/firefox/manifest.firefox.json build/extension/firefox/manifest.json
           (cd build/extension/chromium && zip -qr "$GITHUB_WORKSPACE/dist/streamnest-extension-chromium.zip" .)
           (cd build/extension/firefox && zip -qr "$GITHUB_WORKSPACE/dist/streamnest-extension-firefox.zip" .)
-          unzip -l dist/*.zip
+          for archive in dist/*.zip; do unzip -l "$archive"; done
 
       - name: Upload extension artifacts
         uses: actions/upload-artifact@v7
