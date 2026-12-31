@@ -259,10 +259,6 @@ impl Environment {
         self.runtimes.iter().find(|runtime| runtime.is_usable())
     }
 
-    pub fn recommended_runtime_value(&self) -> Option<String> {
-        self.best_runtime().map(JsRuntime::yt_dlp_value)
-    }
-
     /// One `--js-runtimes` value per usable runtime, highest priority first.
     pub fn runtime_values(&self) -> Vec<String> {
         self.runtimes
