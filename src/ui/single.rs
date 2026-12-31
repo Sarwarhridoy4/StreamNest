@@ -124,9 +124,14 @@ fn preview_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 draw_thumbnail(app, ui, image_width);
                 ui.add_space(10.0);
-                ui.allocate_ui(egui::vec2(detail_width, image_height), |ui| {
-                    preview_details(app, ui);
-                });
+                // `ui.horizontal` above is inherited by `allocate_ui`; a long title then used a
+                // non-wrapping horizontal layout and pushed the Download / Save thumbnail /
+                // Open image buttons off-screen. Give the details their own top-down layout.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(detail_width, image_height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| preview_details(app, ui),
+                );
             });
         } else {
             draw_thumbnail(app, ui, width);
@@ -162,7 +167,10 @@ fn preview_details(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             "Load formats to see the title, channel, duration and thumbnail.",
         );
     } else {
-        ui.label(RichText::new(&app.state.media_title).size(17.0).strong());
+        ui.add(
+            egui::Label::new(RichText::new(&app.state.media_title).size(17.0).strong())
+                .wrap_mode(egui::TextWrapMode::Wrap),
+        );
         ui.horizontal_wrapped(|ui| {
             ui::chip(
                 ui,

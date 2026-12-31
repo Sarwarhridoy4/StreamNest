@@ -24,6 +24,18 @@ All notable changes to this project are documented in this file.
   a cookie failure too (found by testing with the real yt-dlp), so a stale browser choice is
   retried without cookies instead of failing the job.
 
+### Changed — Title as the file name, unblocked preview buttons
+- Downloads now use the **media title as the file name**: the official output template is
+  `%(title,id|streamnest-video).120s.%(ext)s` (no `[%(id)s]` suffix), with
+  `--restrict-filenames` / `--windows-filenames` / `--trim-filenames 120` still doing the
+  safe-name handling. `Save thumbnail` uses the same 120-character title stem.
+- Fixed the preview card: `allocate_ui` inherited the surrounding horizontal layout, so a long
+  title (e.g. a Bengali headline) extended sideways and pushed **Download video**,
+  **Save thumbnail** and **Open image** off the screen. The detail column now has its own
+  top-down layout and the title label wraps within it.
+- Added authentic screen captures under `screenshots/` and a screen preview list in `README.md`
+  for visual verification.
+
 ### Tests
 - 4 new unit tests: yt-dlp shebang interpreter detection, system-install strategy ordering,
   PEP 668-safe install commands, and cookie-retry override ordering (90 tests total).

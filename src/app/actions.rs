@@ -153,9 +153,11 @@ impl StreamNestApp {
         } else {
             self.state.media_title.clone()
         };
+        // Match `OUTPUT_TEMPLATE`: the media title (up to yt-dlp's --trim-filenames limit) is
+        // the file name, so the saved thumbnail sits next to the video under the same stem.
         let stem: String = sanitize_filename_component(&title)
             .chars()
-            .take(80)
+            .take(120)
             .collect();
         let extension = thumbnail::extension(&bytes);
 
