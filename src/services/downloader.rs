@@ -13,9 +13,11 @@ use crate::services::ytdlp::YtDlp;
 use crate::state::{DownloadContext, DownloadMode};
 use crate::utils::file_manager::{is_download_size_allowed, MAX_DOWNLOAD_SIZE};
 
-/// Official output-template syntax: title with `id` as an alternate field, a literal default,
-/// and the id suffix from yt-dlp's own default template. Never collapses to `_.mp4`.
-pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).80s [%(id)s].%(ext)s";
+/// Official output-template syntax: the media **title** is the file name, with `id` as an
+/// alternate field and a literal default so it never collapses to `_.mp4`. `%(title)s` is
+/// sanitized and trimmed by `--restrict-filenames` / `--trim-filenames 120`; no `[id]` suffix is
+/// appended, so `Save thumbnail` can use exactly the same stem.
+pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).120s.%(ext)s";
 pub const DOWNLOAD_TEMPLATE: &str = "download:STREAMNEST-DL|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s|%(info.filename)s";
 pub const POSTPROCESS_TEMPLATE: &str = "postprocess:STREAMNEST-PP|%(progress.status)s";
 
@@ -910,8 +912,18 @@ mod tests {
         assert!(has_pair(
             &args,
             "--output",
-            "/tmp/downloads/%(title,id|streamnest-video).80s [%(id)s].%(ext)s"
+            "/tmp/downloads/%(title,id|streamnest-video).120s.%(ext)s"
         ));
+        // "Use Title as file name": no [%(id)s] suffix and no truncation below the
+        // --trim-filenames limit, so long titles stay intact next to the saved thumbnail.
+        let template = args
+            .iter()
+            .skip_while(|arg| arg.as_str() != "--output")
+            .nth(1)
+            .expect("output template");
+        assert!(!template.contains("[%(id)s]"));
+        assert!(template.contains(".120s"));
+        assert!(has_pair(&args, "--trim-filenames", "120"));
         assert!(has_pair(&args, "--output-na-placeholder", "streamnest"));
         assert!(args.contains(&"--no-cookies-from-browser".to_string()));
         assert!(args.contains(&"--no-cookies".to_string()));

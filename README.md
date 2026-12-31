@@ -32,9 +32,21 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
 | UI | YouTube-inspired red/dark/light themes, rendered 16:9 thumbnail previews, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
-| Preview | Title, channel, platform and duration chips, duration badge, save/open thumbnail actions |
+| Preview | Title (used as the file name), channel, platform and duration chips, duration badge, save/open thumbnail actions; long titles wrap so the buttons stay visible |
 
 ---
+
+## Screenshots / screen previews
+
+Screen captures kept in [`screenshots/`](screenshots) for quick visual verification. Click any
+preview to open the full-size capture.
+
+| Screen | Preview | What it shows |
+| --- | --- | --- |
+| Single download preview | [![Preview card with a long title](screenshots/single-preview-long-title.png)](screenshots/single-preview-long-title.png) | 16:9 thumbnail, long Bengali media title, channel/platform chips and duration badge. This is the screen that exposed the long-title layout bug: the title used to stretch sideways and push the **Download video**, **Save thumbnail** and **Open image** buttons out of view. It now wraps inside the detail column and the buttons stay visible. |
+| Quick setup | [![Quick setup screen](screenshots/quick-setup.png)](screenshots/quick-setup.png) | `YT-DLP`, `JS RUNTIME`, `BROWSER COOKIES`, `BROWSERS FOUND`, **Detect & fix automatically**, runtime/cookie selectors and the official-flag help text. |
+| Error dialog | [![Fix automatically dialog](screenshots/error-fix-automatically.png)](screenshots/error-fix-automatically.png) | **Download Error** with the real yt-dlp message, **OK**, **Open settings** and **Fix automatically** one-click repair. |
+| HTTP 403 hint | [![HTTP 403 hint dialog](screenshots/error-http-403-hint.png)](screenshots/error-http-403-hint.png) | Actionable hint for JavaScript-runtime / browser-cookie failures, plus recent downloads. |
 
 ## Requirements
 
