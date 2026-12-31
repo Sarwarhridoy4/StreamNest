@@ -20,11 +20,18 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 ui::logo(ui, app.logo.as_ref(), 56.0);
                 ui.add_space(8.0);
                 ui.label(RichText::new("StreamNest").size(26.0).strong());
-                ui.label(
-                    RichText::new(format!("v{} — Rust + egui", env!("CARGO_PKG_VERSION")))
-                        .size(12.0)
-                        .color(theme::text_muted(dark)),
-                );
+                egui::Frame::NONE
+                    .fill(theme::accent_soft(dark))
+                    .corner_radius(egui::CornerRadius::same(12))
+                    .inner_margin(egui::Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!("v{} — Rust + egui", env!("CARGO_PKG_VERSION")))
+                                .size(11.5)
+                                .strong()
+                                .color(theme::PRIMARY),
+                        );
+                    });
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new("A cross-platform desktop media downloader powered by yt-dlp.")
@@ -47,6 +54,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     "Playlist support",
                     "Live progress & ETA",
                     "Encrypted history",
+                    "Thumbnail previews",
                     "Secure URL validation",
                     "Dark & light themes",
                     "Sequential queue",

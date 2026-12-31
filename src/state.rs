@@ -230,6 +230,8 @@ pub struct AppState {
     pub estimated_size_text: String,
     pub media_title: String,
     pub thumbnail_url: String,
+    pub media_uploader: String,
+    pub media_duration: Option<u64>,
     pub history: Vec<HistoryEntry>,
     pub settings: Settings,
 }
@@ -254,6 +256,8 @@ impl AppState {
             estimated_size_text: String::new(),
             media_title: String::new(),
             thumbnail_url: String::new(),
+            media_uploader: String::new(),
+            media_duration: None,
             history: Vec::new(),
             settings: Settings::default(),
         }

@@ -38,6 +38,8 @@ impl QualityOption {
 pub struct MediaInfo {
     pub title: String,
     pub thumbnail: String,
+    pub uploader: String,
+    pub duration: Option<u64>,
     pub is_playlist: bool,
     pub options: Vec<QualityOption>,
 }
@@ -129,6 +131,12 @@ impl FormatExtractor {
                 .filter(|value| !value.is_empty())
                 .or_else(|| string_field(&info, "thumbnail"))
                 .unwrap_or_default(),
+            uploader: string_field(source, "uploader")
+                .or_else(|| string_field(source, "channel"))
+                .or_else(|| string_field(&info, "uploader"))
+                .unwrap_or_default(),
+            duration: numeric_field(source, "duration")
+                .or_else(|| numeric_field(&info, "duration")),
             is_playlist,
             options: Self::build_quality_options(source),
         })
@@ -344,6 +352,14 @@ fn string_field(info: &Value, key: &str) -> Option<String> {
     info.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
+fn numeric_field(info: &Value, key: &str) -> Option<u64> {
+    let value = info.get(key)?;
+    value
+        .as_u64()
+        .or_else(|| value.as_f64().map(|number| number as u64))
+        .filter(|seconds| *seconds > 0)
+}
+
 fn is_playlist_json(info: &Value) -> bool {
     let typed_playlist = info.get("_type").and_then(Value::as_str) == Some("playlist");
     let has_entries = info
@@ -424,6 +440,17 @@ mod tests {
         let values: Vec<&str> = options.iter().map(|option| option.value.as_str()).collect();
         assert_eq!(values, vec!["best", "worst", "h144", "h360", "h1080"]);
         assert_eq!(options[3].filesize, Some(400));
+    }
+
+    #[test]
+    fn reads_preview_metadata_from_json() {
+        let info: Value = serde_json::from_str(
+            r#"{"title": "Demo", "duration": 254.7, "uploader": "Studio", "channel": "Fallback"}"#,
+        )
+        .expect("valid json");
+        assert_eq!(numeric_field(&info, "duration"), Some(254));
+        assert_eq!(string_field(&info, "uploader").as_deref(), Some("Studio"));
+        assert_eq!(numeric_field(&info, "missing"), None);
     }
 
     #[test]

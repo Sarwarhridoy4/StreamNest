@@ -45,17 +45,122 @@ pub fn logo(ui: &mut egui::Ui, texture: Option<&egui::TextureHandle>, size: f32)
     }
 }
 
+/// Red rounded play mark used in the header and empty preview states.
+pub fn play_badge(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size * 1.42, size), egui::Sense::hover());
+    let center = rect.center();
+    let half_height = size * 0.24;
+    let half_width = half_height * 0.92;
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same((size * 0.22) as u8),
+        theme::PRIMARY,
+    );
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(center.x - half_width, center.y - half_height),
+            egui::pos2(center.x + half_width, center.y),
+            egui::pos2(center.x - half_width, center.y + half_height),
+        ],
+        Color32::WHITE,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// 16:9 preview with a rounded image, loading/empty states and an optional duration badge.
+pub fn thumbnail(
+    ui: &mut egui::Ui,
+    texture: Option<&egui::TextureHandle>,
+    width: f32,
+    loading: bool,
+    error: Option<&str>,
+    badge: Option<&str>,
+) {
+    let dark = ui.visuals().dark_mode;
+    let height = (width * 9.0 / 16.0).max(120.0);
+    let radius = egui::CornerRadius::same(12);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+
+    if let Some(texture) = texture {
+        egui::Image::from_texture(egui::load::SizedTexture::new(texture.id(), rect.size()))
+            .corner_radius(radius)
+            .bg_fill(theme::surface(dark))
+            .alt_text("Video thumbnail preview")
+            .paint_at(ui, rect);
+        if let Some(label) = badge {
+            paint_badge(ui, rect, label);
+        }
+        return;
+    }
+
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, theme::surface(dark));
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0_f32, theme::divider(dark)),
+    );
+
+    let mark = egui::Rect::from_center_size(rect.center(), egui::vec2(58.0, 38.0));
+    painter.rect_filled(mark, egui::CornerRadius::same(9), theme::accent_soft(dark));
+    let center = mark.center();
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(center.x - 7.0, center.y - 9.0),
+            egui::pos2(center.x + 7.0, center.y),
+            egui::pos2(center.x - 7.0, center.y + 9.0),
+        ],
+        theme::PRIMARY,
+        egui::Stroke::NONE,
+    ));
+
+    let message = if loading {
+        "Loading thumbnail..."
+    } else if error.is_some() {
+        "Preview unavailable"
+    } else {
+        "Paste a link and load formats to preview"
+    };
+    painter.text(
+        egui::pos2(rect.center().x, rect.max.y - 22.0),
+        egui::Align2::CENTER_CENTER,
+        message,
+        egui::FontId::proportional(12.0),
+        theme::text_muted(dark),
+    );
+}
+
+fn paint_badge(ui: &egui::Ui, rect: egui::Rect, label: &str) {
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(11.0),
+        Color32::WHITE,
+    );
+    let padding = egui::vec2(8.0, 5.0);
+    let size = galley.size() + padding * 2.0;
+    let badge = egui::Rect::from_min_size(
+        egui::pos2(rect.max.x - size.x - 10.0, rect.max.y - size.y - 10.0),
+        size,
+    );
+    painter.rect_filled(
+        badge,
+        egui::CornerRadius::same(4),
+        Color32::from_black_alpha(190),
+    );
+    painter.galley(badge.min + padding, galley, Color32::WHITE);
+}
+
 pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let dark = ui.visuals().dark_mode;
     theme::card_frame(dark).show(ui, |ui| {
-        ui.set_width(ui.available_width());
         add(ui);
     });
 }
 
 pub fn header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     let dark = ui.visuals().dark_mode;
-    ui.label(RichText::new(title).size(24.0).strong());
+    ui.label(RichText::new(title).size(22.0).strong());
     ui.label(
         RichText::new(subtitle)
             .size(12.5)
@@ -114,7 +219,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
         .fill(theme::chip_bg(dark))
         .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
         .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .inner_margin(egui::Margin::symmetric(12, 7))
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.label(
@@ -131,34 +236,47 @@ pub fn progress(ui: &mut egui::Ui, value: f32) {
     ui.add(
         egui::ProgressBar::new(value.clamp(0.0, 1.0))
             .desired_width(ui.available_width())
+            .fill(theme::PRIMARY)
+            .corner_radius(egui::CornerRadius::same(6))
             .show_percentage(),
     );
 }
 
 pub fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let fill = if enabled {
-        theme::PRIMARY
+    let dark = ui.visuals().dark_mode;
+    let (fill, color, stroke) = if enabled {
+        (
+            theme::PRIMARY,
+            Color32::WHITE,
+            egui::Stroke::new(1.0_f32, theme::PRIMARY_DARK),
+        )
     } else {
-        Color32::from_gray(120)
+        (
+            theme::surface(dark),
+            theme::text_muted(dark),
+            egui::Stroke::new(1.0_f32, theme::border(dark)),
+        )
     };
-    let button = egui::Button::new(RichText::new(label).size(13.5).color(Color32::WHITE))
+    let button = egui::Button::new(RichText::new(label).size(13.0).strong().color(color))
         .fill(fill)
-        .corner_radius(egui::CornerRadius::same(16))
-        .min_size(egui::vec2(132.0, 34.0));
+        .stroke(stroke)
+        .corner_radius(egui::CornerRadius::same(18))
+        .min_size(egui::vec2(140.0, 36.0));
     ui.add_enabled(enabled, button).clicked()
 }
 
 pub fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
+    let dark = ui.visuals().dark_mode;
     let color = if enabled {
-        theme::SECONDARY
+        theme::text_primary(dark)
     } else {
-        Color32::from_gray(120)
+        theme::text_muted(dark)
     };
     let button = egui::Button::new(RichText::new(label).size(12.5).color(color))
-        .fill(Color32::TRANSPARENT)
-        .stroke(egui::Stroke::new(1.5_f32, color))
-        .corner_radius(egui::CornerRadius::same(16))
-        .min_size(egui::vec2(110.0, 30.0));
+        .fill(theme::surface(dark))
+        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
+        .corner_radius(egui::CornerRadius::same(18))
+        .min_size(egui::vec2(100.0, 30.0));
     ui.add_enabled(enabled, button).clicked()
 }
 
@@ -167,10 +285,9 @@ pub fn text_field(ui: &mut egui::Ui, value: &mut String, hint: &str) -> egui::Re
     egui::Frame::NONE
         .fill(theme::input(dark))
         .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-        .corner_radius(egui::CornerRadius::same(9))
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.add(
                 egui::TextEdit::singleline(value)
                     .hint_text(hint)
@@ -193,13 +310,13 @@ pub fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
         (
             egui::Color32::TRANSPARENT,
             theme::text_muted(dark),
-            egui::Stroke::new(1.0_f32, theme::border(dark)),
+            egui::Stroke::new(1.0_f32, egui::Color32::TRANSPARENT),
         )
     };
-    let button = egui::Button::new(RichText::new(label).size(13.5).color(text_color))
+    let button = egui::Button::new(RichText::new(label).size(13.0).color(text_color))
         .fill(fill)
         .stroke(stroke)
         .corner_radius(egui::CornerRadius::same(18))
-        .min_size(egui::vec2(108.0, 32.0));
+        .min_size(egui::vec2(96.0, 32.0));
     ui.add(button).clicked()
 }

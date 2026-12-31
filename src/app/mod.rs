@@ -12,6 +12,7 @@ use crate::services::ffmpeg::{self, FfmpegInfo, InstallStep};
 use crate::services::format_extractor::{
     FormatExtractor, MediaInfo, PlaylistEntry, PlaylistInfo, QualityOption,
 };
+use crate::services::thumbnail::ThumbnailData;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{AppState, HistoryEntry, ThemeMode};
 use crate::theme;
@@ -61,6 +62,10 @@ pub enum LogKind {
 pub enum AppEvent {
     Formats(Result<MediaInfo, String>),
     Playlist(Result<PlaylistInfo, String>),
+    Thumbnail {
+        url: String,
+        result: Result<ThumbnailData, String>,
+    },
     FfmpegLog(String),
     FfmpegFinished(Result<String, String>),
     YtdlpVersion(Option<String>),
@@ -198,6 +203,27 @@ pub struct Toast {
     pub until: f64,
 }
 
+/// GPU texture plus the original image bytes for the previewed thumbnail.
+pub struct ThumbnailPreview {
+    pub texture: Option<egui::TextureHandle>,
+    pub url: String,
+    pub bytes: Option<Vec<u8>>,
+    pub loading: bool,
+    pub error: Option<String>,
+}
+
+impl ThumbnailPreview {
+    fn new() -> Self {
+        Self {
+            texture: None,
+            url: String::new(),
+            bytes: None,
+            loading: false,
+            error: None,
+        }
+    }
+}
+
 pub struct FolderPicker {
     pub for_playlist: bool,
     pub current: PathBuf,
@@ -262,6 +288,7 @@ pub struct StreamNestApp {
     pub splash_started: Instant,
     pub splash_done: bool,
     pub logo: Option<egui::TextureHandle>,
+    pub thumbnail: ThumbnailPreview,
 }
 
 impl StreamNestApp {
@@ -361,6 +388,7 @@ impl StreamNestApp {
             splash_started: Instant::now(),
             splash_done: false,
             logo,
+            thumbnail: ThumbnailPreview::new(),
         }
     }
 
@@ -446,6 +474,7 @@ impl StreamNestApp {
             match event {
                 AppEvent::Formats(result) => self.handle_formats(result),
                 AppEvent::Playlist(result) => self.handle_playlist(result),
+                AppEvent::Thumbnail { url, result } => self.handle_thumbnail(url, result, ctx),
                 AppEvent::FfmpegLog(line) => self.push_ffmpeg_log(line),
                 AppEvent::FfmpegFinished(result) => self.handle_ffmpeg_finished(result),
                 AppEvent::YtdlpVersion(version) => {
@@ -498,11 +527,43 @@ impl StreamNestApp {
         }
     }
 
+    /// Turns a worker result into an egui texture; ignores results for an outdated URL.
+    fn handle_thumbnail(
+        &mut self,
+        url: String,
+        result: Result<ThumbnailData, String>,
+        ctx: &egui::Context,
+    ) {
+        if url != self.state.thumbnail_url {
+            return;
+        }
+        self.thumbnail.loading = false;
+        match result {
+            Ok(data) => {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [data.width as usize, data.height as usize],
+                    &data.pixels,
+                );
+                self.thumbnail.texture = Some(ctx.load_texture(
+                    "streamnest-thumbnail",
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ));
+                self.thumbnail.bytes = Some(data.bytes);
+                self.thumbnail.error = None;
+            }
+            Err(message) => {
+                self.thumbnail.texture = None;
+                self.thumbnail.bytes = None;
+                self.thumbnail.error = Some(message);
+            }
+        }
+    }
+
     fn draw_top_bar(&mut self, root: &mut egui::Ui) {
         let dark = root.style().visuals.dark_mode;
         let theme_label = self.theme_mode.label().to_string();
         let show_back = !self.view.show_welcome;
-        let logo = self.logo.clone();
         let mut toggle_theme = false;
         let mut back_to_welcome = false;
 
@@ -510,24 +571,25 @@ impl StreamNestApp {
             .frame(
                 egui::Frame::NONE
                     .fill(theme::card(dark))
-                    .inner_margin(egui::Margin::symmetric(16, 10)),
+                    .inner_margin(egui::Margin::symmetric(20, 12)),
             )
             .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    ui::logo(ui, logo.as_ref(), 30.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui::play_badge(ui, 26.0);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("StreamNest").strong().size(18.0));
                         ui.label(
-                            RichText::new("Download video, audio and playlist items with yt-dlp")
-                                .size(11.0)
+                            RichText::new("VIDEO · AUDIO · PLAYLISTS")
+                                .size(9.5)
                                 .color(theme::text_muted(dark)),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(theme_label).clicked() {
+                        if ui::secondary_button(ui, &theme_label, true) {
                             toggle_theme = true;
                         }
-                        if show_back && ui.button("Back to Welcome").clicked() {
+                        if show_back && ui::secondary_button(ui, "Home", true) {
                             back_to_welcome = true;
                         }
                     });
@@ -557,25 +619,25 @@ impl StreamNestApp {
             .frame(
                 egui::Frame::NONE
                     .fill(theme::card(dark))
-                    .inner_margin(egui::Margin::symmetric(16, 8)),
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
             )
             .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
                     for tab in Tab::ALL {
                         let selected = current == tab;
                         if ui::nav_item(ui, tab.label(), selected) {
                             requested = Some(tab);
                         }
-                        ui.add_space(2.0);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(&version_text)
-                                .size(11.0)
-                                .color(theme::text_muted(dark)),
-                        );
-                    });
+                    if ui.available_width() > 190.0 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(&version_text)
+                                    .size(11.0)
+                                    .color(theme::text_muted(dark)),
+                            );
+                        });
+                    }
                 });
             });
 
@@ -623,7 +685,7 @@ impl StreamNestApp {
             return;
         }
 
-        egui::Area::new(egui::Id::unique("streamnest-toasts"))
+        egui::Area::new(egui::Id::new("streamnest-toasts"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -18.0))
             .show(ctx, |ui| {
                 for toast in &self.toasts {
@@ -694,7 +756,11 @@ impl eframe::App for StreamNestApp {
         ui::dialogs::draw(self, &ctx);
         self.draw_toasts(&ctx);
 
-        if self.state.is_downloading || self.playlist.loading || self.ffmpeg.running {
+        if self.state.is_downloading
+            || self.playlist.loading
+            || self.ffmpeg.running
+            || self.thumbnail.loading
+        {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

@@ -9,7 +9,7 @@ guided FFmpeg installation, Fernet-encrypted history/settings, and System/Dark/L
 
 **Author:** Sarwar Hossain (Sarwarhridoy4)
 **Repo:** https://github.com/Sarwarhridoy4/StreamNest
-**Current version:** 3.2.0
+**Current version:** 3.3.0
 **MSRV:** Rust 1.88
 
 The project is **100% Rust**: no Python code, no Python interpreter dependency, no interpreter-based
@@ -33,6 +33,7 @@ StreamNest/
 │   ├── services/format_extractor.rs
 │   ├── services/ffmpeg.rs      # detection, version, install plan, sudo execution
 │   ├── services/ytdlp.rs       # discovery, --version, self-update + standalone download
+│   ├── services/thumbnail.rs   # argv-only fetch, PNG/JPEG decode, resize, URL normalization
 │   ├── state.rs                # AppState, Settings, HistoryEntry, DownloadMode/Context, ThemeMode
 │   ├── theme.rs                # palette + egui Visuals + card frame
 │   ├── platform.rs             # OS family, which(), open folder/URL
@@ -126,6 +127,8 @@ windows, or depend on `yt-dlp`/`ffmpeg` being installed. Cover:
 - `services::format_extractor` — selectors, ranges, quality options
 - `services::downloader` — argv building, progress parsing, speed fallback
 - `services::ffmpeg` — version parsing, password validation
+- `services::thumbnail` — URL normalization/safety, PNG/JPEG decoding, downscaling, extension detection
+- `utils::file_manager` — `format_duration` clock formatting
 
 ---
 
@@ -140,6 +143,6 @@ windows, or depend on `yt-dlp`/`ffmpeg` being installed. Cover:
 
 ## Known limitations
 
-- Thumbnails are shown as URLs (click to open), not rendered in-app — rendering would add an HTTP/TLS stack.
+- Thumbnail previews use `curl`/`wget` for transport and the `image` crate for PNG/JPEG decoding; webp and other formats show a graceful "Preview unavailable" state.
 - `System` theme uses the OS theme detected at launch; live OS theme changes are not observed.
 - Automatic FFmpeg install supports package managers only; no portable-binary download.

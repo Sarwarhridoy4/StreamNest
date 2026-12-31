@@ -216,40 +216,39 @@ fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
             )
             .changed();
     });
-    ui.horizontal_wrapped(|ui| {
-        changed |= text_row(
-            ui,
-            "Languages",
-            "e.g. en,es,fr (empty for all)",
-            &mut app.text.subtitles_langs,
-        );
-        ui::labeled(ui, "Convert subtitles", |ui| {
-            egui::ComboBox::from_id_salt("convert-subs")
-                .selected_text(if app.state.settings.convert_subs.is_empty() {
-                    "Keep original".to_string()
-                } else {
-                    app.state.settings.convert_subs.to_uppercase()
-                })
-                .width(150.0)
-                .show_ui(ui, |ui| {
+    changed |= text_row(
+        ui,
+        "Languages",
+        "e.g. en,es,fr (empty for all)",
+        &mut app.text.subtitles_langs,
+    );
+    ui.add_space(6.0);
+    ui::labeled(ui, "Convert subtitles", |ui| {
+        egui::ComboBox::from_id_salt("convert-subs")
+            .selected_text(if app.state.settings.convert_subs.is_empty() {
+                "Keep original".to_string()
+            } else {
+                app.state.settings.convert_subs.to_uppercase()
+            })
+            .width(150.0)
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut app.state.settings.convert_subs,
+                        String::new(),
+                        "Keep original",
+                    )
+                    .changed();
+                for value in ["srt", "vtt", "ttml"] {
                     changed |= ui
                         .selectable_value(
                             &mut app.state.settings.convert_subs,
-                            String::new(),
-                            "Keep original",
+                            value.to_string(),
+                            value.to_uppercase(),
                         )
                         .changed();
-                    for value in ["srt", "vtt", "ttml"] {
-                        changed |= ui
-                            .selectable_value(
-                                &mut app.state.settings.convert_subs,
-                                value.to_string(),
-                                value.to_uppercase(),
-                            )
-                            .changed();
-                    }
-                });
-        });
+                }
+            });
     });
 
     changed

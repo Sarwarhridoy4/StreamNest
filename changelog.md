@@ -2,6 +2,44 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.3.0] - 2026-12-31
+
+### Added — thumbnail previews and download options
+- **Rendered thumbnails in-app.** `services/thumbnail.rs` downloads the metadata thumbnail with an
+  argv-only `curl`/`wget` call, decodes PNG/JPEG with the `image` crate, downscales to 640 px and
+  hands RGBA pixels to an egui texture. YouTube `vi_webp` URLs are normalized to their JPG twins.
+- The preview card shows a 16:9 image (or a branded loading/empty state), a duration badge, title,
+  channel and platform chips, plus **Download video / Download audio**, **Save thumbnail** and
+  **Open image** actions. Saved thumbnails keep the original bytes and extension in the download folder.
+- `MediaInfo` now carries `uploader` and `duration`; `format_duration` powers the badge and playlist rows.
+- Downloads can start straight from a pasted URL — pressing **Download** no longer requires **Load Formats**.
+
+### Changed — YouTube-inspired premium theme
+- Dark palette: `#0f0f0f` background, `#1b1b1b` cards, `#272727` surfaces, `#f1f1f1` text and the
+  `#ff0033` accent red; light theme mirrors it with white cards and neutral hairline borders.
+- Red play badge in the header, rounded pill buttons, neutral secondary buttons, red progress bar,
+  neutral chip surfaces and crisper typography/corner radii.
+- Welcome, About, result dialogs, history, playlist and settings surfaces were restyled to match.
+
+### Fixed — UI/UX
+- The **Settings → Subtitles** row no longer squeezes the "Convert subtitles" label into a vertical
+  strip of letters; the language field and converter each get their own row.
+- Framed text inputs no longer force their width inside nested layouts, which removes right-edge clipping.
+- Bottom navigation wraps on narrow windows and hides the version text when space is tight.
+- Toasts use a stable `Area` id, so the anchored notification layer no longer flickers.
+- Editing the URL clears stale metadata, quality options and the old thumbnail texture.
+- Playlist items show durations; **Download Selected** requires an actual selection; button states and
+  wrapped rows are consistent across tabs.
+
+### Security
+- Thumbnail URLs go through `is_valid_url` (public HTTP(S), no credentials/private hosts/blocked ports),
+  are fetched with an explicit `Vec<String>` argv, `curl --proto`/`--proto-redir` restricted to
+  `https,http`, and capped at 8 MB before decoding. No shell is spawned and no Rust HTTP/TLS stack is added.
+
+### Tests
+- New unit tests cover thumbnail URL normalization/safety, PNG decoding, downscaling, invalid bytes,
+  extension detection, duration formatting and metadata parsing (53 tests total).
+
 ## [3.2.0] - 2026-12-30
 
 ### Fixed — `HTTP Error 403: Forbidden` downloads
