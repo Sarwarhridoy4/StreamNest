@@ -2,6 +2,7 @@ use std::process::Stdio;
 
 use serde_json::Value;
 
+use crate::services::runtime;
 use crate::services::ytdlp::YtDlp;
 use crate::state::DownloadMode;
 
@@ -34,8 +35,16 @@ impl QualityOption {
     }
 }
 
+/// yt-dlp JSON plus any non-fatal adjustment made while fetching it.
+struct DumpOutcome {
+    info: Value,
+    notice: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MediaInfo {
+    /// Non-fatal warning (e.g. browser cookies had to be skipped).
+    pub notice: Option<String>,
     pub title: String,
     pub thumbnail: String,
     pub uploader: String,
@@ -54,6 +63,8 @@ pub struct PlaylistEntry {
 
 #[derive(Clone, Debug)]
 pub struct PlaylistInfo {
+    /// Non-fatal warning (e.g. browser cookies had to be skipped).
+    pub notice: Option<String>,
     pub title: String,
     pub entries: Vec<PlaylistEntry>,
     pub options: Vec<QualityOption>,
@@ -85,7 +96,28 @@ impl FormatExtractor {
         self.env_args = args;
     }
 
-    fn dump_json(&self, url: &str, extra: &[&str]) -> Result<Value, String> {
+    /// Metadata dump with a documented cookies-free retry: a broken GNOME keyring or missing
+    /// `secretstorage` module must not stop `--dump-single-json` from returning the formats.
+    fn dump_json(&self, url: &str, extra: &[&str]) -> Result<DumpOutcome, String> {
+        match self.run_dump(url, extra, false) {
+            Ok(info) => Ok(DumpOutcome { info, notice: None }),
+            Err(message) if runtime::is_cookie_failure(&message) => {
+                self.run_dump(url, extra, true).map(|info| DumpOutcome {
+                    info,
+                    notice: Some(
+                        "Browser cookies could not be loaded; metadata was fetched with \
+                         --no-cookies-from-browser and --no-cookies. Press \
+                         \"Detect & fix automatically\" to install Python's secretstorage module, \
+                         choose a documented keyring, or turn browser cookies off in Quick setup."
+                            .to_string(),
+                    ),
+                })
+            }
+            Err(message) => Err(message),
+        }
+    }
+
+    fn run_dump(&self, url: &str, extra: &[&str], no_cookies: bool) -> Result<Value, String> {
         if !self.ytdlp.is_available() {
             return Err(self.ytdlp.missing_message());
         }
@@ -99,7 +131,12 @@ impl FormatExtractor {
                 "--no-warnings",
             ])
             .args(extra)
-            .args(&self.env_args)
+            .args(&self.env_args);
+        // `--no-*` options override earlier ones, exactly as yt-dlp's optparse does.
+        if no_cookies {
+            command.args(["--no-cookies-from-browser", "--no-cookies"]);
+        }
+        command
             .arg(url)
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
@@ -109,14 +146,7 @@ impl FormatExtractor {
             .output()
             .map_err(|err| format!("Unable to start yt-dlp: {err}"))?;
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let detail = stderr
-                .lines()
-                .rev()
-                .find(|line| !line.trim().is_empty())
-                .map(|line| line.trim().to_string())
-                .unwrap_or_else(|| "yt-dlp exited with an error".to_string());
-            return Err(detail);
+            return Err(error_detail(&String::from_utf8_lossy(&output.stderr)));
         }
 
         serde_json::from_slice::<Value>(&output.stdout)
@@ -124,7 +154,8 @@ impl FormatExtractor {
     }
 
     pub fn extract(&self, url: &str) -> Result<MediaInfo, String> {
-        let info = self.dump_json(url, &[])?;
+        let outcome = self.dump_json(url, &[])?;
+        let info = outcome.info;
         let is_playlist = is_playlist_json(&info);
 
         let source = if is_playlist {
@@ -134,6 +165,7 @@ impl FormatExtractor {
         };
 
         Ok(MediaInfo {
+            notice: outcome.notice,
             title: string_field(&info, "title")
                 .filter(|value| !value.is_empty())
                 .or_else(|| string_field(source, "title"))
@@ -166,7 +198,8 @@ impl FormatExtractor {
             }
         }
 
-        let info = self.dump_json(url, &extra)?;
+        let outcome = self.dump_json(url, &extra)?;
+        let info = outcome.info;
         let entries_json = info
             .get("entries")
             .and_then(Value::as_array)
@@ -221,6 +254,7 @@ impl FormatExtractor {
         let source_for_options = first_entry_source.as_ref().unwrap_or(&info);
 
         Ok(PlaylistInfo {
+            notice: outcome.notice,
             title: string_field(&info, "title")
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "Playlist".to_string()),
@@ -359,6 +393,28 @@ impl FormatExtractor {
     }
 }
 
+/// Picks the actual ERROR (or cookie warning) from yt-dlp stderr instead of a noisy last line.
+fn error_detail(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines
+        .iter()
+        .rev()
+        .find(|line| line.to_ascii_lowercase().starts_with("error:"))
+        .or_else(|| {
+            lines
+                .iter()
+                .rev()
+                .find(|line| runtime::is_cookie_failure(line))
+        })
+        .or_else(|| lines.last())
+        .map(|line| (*line).to_string())
+        .unwrap_or_else(|| "yt-dlp exited with an error".to_string())
+}
+
 fn string_field(info: &Value, key: &str) -> Option<String> {
     info.get(key).and_then(Value::as_str).map(str::to_string)
 }
@@ -390,6 +446,15 @@ fn first_entry(info: &Value) -> Option<&Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_detail_prefers_the_real_error_line() {
+        let stderr = "Extracting cookies from chrome\nERROR: secretstorage not available as the `secretstorage` module is not installed. Please install by running `python3 -m pip install secretstorage`\nWARNING: failed to decrypt cookie (AES-CBC)\n";
+        let detail = error_detail(stderr);
+        assert!(detail.starts_with("ERROR: secretstorage"));
+        assert!(runtime::is_cookie_failure(&detail));
+        assert_eq!(error_detail(""), "yt-dlp exited with an error");
+    }
 
     #[test]
     fn resolves_quality_selectors() {

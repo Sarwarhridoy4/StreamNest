@@ -244,6 +244,8 @@ pub struct SetupState {
     pub actions: Vec<String>,
     pub errors: Vec<String>,
     pub retry: Option<DownloadContext>,
+    /// A cookie/keyring failure asked for "Fix automatically"; repair cookies before retrying.
+    pub repair_cookies: bool,
 }
 
 #[derive(Clone, Debug)]

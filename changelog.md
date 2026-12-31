@@ -2,6 +2,39 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.2] - 2026-12-31
+
+### Fixed — browser cookie keyring failures (format extraction and downloads)
+- Followed the official `--cookies-from-browser BROWSER[+KEYRING][:PROFILE][::CONTAINER]` docs:
+  supported Linux keyrings are `basictext`, `gnomekeyring`, `kwallet`, `kwallet5`, `kwallet6`, and
+  only Chromium-based browsers use a keyring. `runtime::cookie_setup` now mirrors yt-dlp's
+  `_choose_linux_keyring` desktop detection and preserves profiles/containers when adding one.
+- The GNOME keyring needs Python's `secretstorage` module (bundled in official standalone yt-dlp
+  builds). When a PyPI/distro build lacks it, **Quick setup / Fix automatically installs it with
+  `python3 -m pip install --user secretstorage`** (with `--break-system-packages` for PEP 668
+  systems). If Python or pip is unavailable, StreamNest falls back to the documented `+basictext`
+  keyring and shows the reason instead of failing with `ERROR: secretstorage not available`.
+- `FormatExtractor` retries `--dump-single-json` with `--no-cookies-from-browser` and
+  `--no-cookies` when cookie loading fails, so a broken keyring no longer reports
+  "Format extraction failed". Non-fatal cookie notices are shown in the app log/toasts.
+- Downloads and metadata dumps now emit explicit `--no-cookies-from-browser` / `--no-cookies`
+  flags when no cookie source is configured, and `--cookies-from-browser` always receives a
+  normalised, documented value.
+- Output names now use yt-dlp's official template syntax (`%(title,id|streamnest-video).80s
+  [%(id)s].%(ext)s` plus `--output-na-placeholder`), so a missing/short title can never produce a
+  shared `_.mp4` file. `--embed-metadata` is only used when the "Add metadata" setting is on
+  (official default is `--no-embed-metadata`), avoiding post-processing failures on existing files.
+- Download failures now include the actual yt-dlp `ERROR:` line from stderr instead of only
+  "yt-dlp exited with status 1". Failure hints cover `secretstorage`/keyring errors and
+  "has already been downloaded"/post-processing errors; "Fix automatically" repairs cookies,
+  disables them if the keyring is unusable, refreshes extractor flags and retries.
+
+### Tests
+- 10 new unit tests: cookie failure detection, desktop keyring selection, secretstorage/basictext
+  fallback and upgrade, profile/container preservation, KWallet/unknown-browser fallbacks,
+  official cookie flags, stderr error detail, output template / metadata gating, and real error
+  line selection (86 tests total).
+
 ## [3.4.1] - 2026-12-31
 
 ### Fixed — yt-dlp EJS/JS-runtime failures (format extraction and extension downloads)

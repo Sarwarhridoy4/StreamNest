@@ -13,6 +13,9 @@ use crate::services::ytdlp::YtDlp;
 use crate::state::{DownloadContext, DownloadMode};
 use crate::utils::file_manager::{is_download_size_allowed, MAX_DOWNLOAD_SIZE};
 
+/// Official output-template syntax: title with `id` as an alternate field, a literal default,
+/// and the id suffix from yt-dlp's own default template. Never collapses to `_.mp4`.
+pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).80s [%(id)s].%(ext)s";
 pub const DOWNLOAD_TEMPLATE: &str = "download:STREAMNEST-DL|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s|%(info.filename)s";
 pub const POSTPROCESS_TEMPLATE: &str = "postprocess:STREAMNEST-PP|%(progress.status)s";
 
@@ -212,10 +215,11 @@ impl DownloadRequest {
 
         let output_template = self
             .save_dir
-            .join("%(title).160s.%(ext)s")
+            .join(OUTPUT_TEMPLATE)
             .to_string_lossy()
             .to_string();
         push_value(&mut args, "--output", &output_template);
+        push_value(&mut args, "--output-na-placeholder", "streamnest");
 
         push_value(&mut args, "--retries", "5");
         push_flag(&mut args, "--continue");
@@ -245,12 +249,16 @@ impl DownloadRequest {
             );
         }
 
-        push_opt(
-            &mut args,
-            "--cookies-from-browser",
-            trimmed_option(&self.cookies_from_browser),
-        );
-        push_opt(&mut args, "--cookies", trimmed_option(&self.cookies_file));
+        // Official flags: a normalised BROWSER[+KEYRING][:PROFILE][::CONTAINER] value, or an
+        // explicit --no-cookies-from-browser / --no-cookies when no source is configured.
+        match trimmed_option(&self.cookies_from_browser) {
+            Some(value) => push_value(&mut args, "--cookies-from-browser", value),
+            None => push_flag(&mut args, "--no-cookies-from-browser"),
+        }
+        match trimmed_option(&self.cookies_file) {
+            Some(value) => push_value(&mut args, "--cookies", value),
+            None => push_flag(&mut args, "--no-cookies"),
+        }
         push_opt(&mut args, "--proxy", trimmed_option(&self.proxy));
 
         if self.thumbnails {
@@ -359,7 +367,8 @@ impl DownloadRequest {
             push_value(&mut args, "--format", &selector);
             push_value(&mut args, "--merge-output-format", "mp4");
             push_value(&mut args, "--remux-video", "mp4");
-            push_flag(&mut args, "--embed-metadata");
+            // Official default is --no-embed-metadata. Only post-process existing/stale files
+            // with ffmpeg when the user explicitly enables the "Add metadata" setting.
             if self.embed_subtitles {
                 push_flag(&mut args, "--embed-subs");
             }
@@ -382,13 +391,28 @@ impl DownloadRequest {
                 push_flag(&mut args, "--write-annotations");
             }
             if self.add_metadata {
-                push_flag(&mut args, "--add-metadata");
+                push_flag(&mut args, "--embed-metadata");
             }
         }
 
         args.push(self.url.clone());
         args
     }
+}
+
+/// The actual yt-dlp ERROR line (or cookie warning), so failures are actionable.
+fn last_error_line(lines: &[String]) -> Option<String> {
+    lines
+        .iter()
+        .rev()
+        .find(|line| line.to_ascii_lowercase().starts_with("error:"))
+        .or_else(|| {
+            lines
+                .iter()
+                .rev()
+                .find(|line| runtime::is_cookie_failure(line))
+        })
+        .cloned()
 }
 
 fn parse_number(value: &str) -> Option<f64> {
@@ -727,13 +751,21 @@ fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Res
         inner.child = Some(child);
     }
 
+    let stderr_lines = Arc::new(Mutex::new(Vec::<String>::new()));
     let stderr_handle = stderr.map(|handle| {
         let stderr_tx = tx.clone();
+        let lines = Arc::clone(&stderr_lines);
         std::thread::spawn(move || {
             for line in BufReader::new(handle).lines().map_while(Result::ok) {
                 let trimmed = line.trim_end();
                 if !trimmed.is_empty() {
                     let _ = stderr_tx.send(DownloadEvent::Log(trimmed.to_string()));
+                    if let Ok(mut guard) = lines.lock() {
+                        guard.push(trimmed.to_string());
+                        if guard.len() > 80 {
+                            guard.remove(0);
+                        }
+                    }
                 }
             }
         })
@@ -784,13 +816,21 @@ fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Res
 
     match exit {
         Some(Ok(status)) if status.success() => Ok(()),
-        Some(Ok(status)) => Err(format!(
-            "yt-dlp exited with status {}",
-            status
+        Some(Ok(status)) => {
+            let code = status
                 .code()
                 .map(|code| code.to_string())
-                .unwrap_or_else(|| "unknown".to_string())
-        )),
+                .unwrap_or_else(|| "unknown".to_string());
+            let message = format!("yt-dlp exited with status {code}");
+            let detail = stderr_lines
+                .lock()
+                .ok()
+                .and_then(|guard| last_error_line(&guard));
+            Err(match detail {
+                Some(detail) => format!("{message}: {detail}"),
+                None => message,
+            })
+        }
         Some(Err(err)) => Err(format!("Unable to wait for yt-dlp: {err}")),
         None => Err("yt-dlp process was not tracked".to_string()),
     }
@@ -821,12 +861,58 @@ mod tests {
         assert!(has_pair(&args, "--format", "bestvideo*+bestaudio/best"));
         assert!(has_pair(&args, "--merge-output-format", "mp4"));
         assert!(has_pair(&args, "--ffmpeg-location", "/usr/bin"));
-        assert!(args.contains(&"--embed-metadata".to_string()));
+        assert!(!args.contains(&"--embed-metadata".to_string()));
         assert_eq!(
             args.last().map(String::as_str),
             Some("https://example.com/video")
         );
         assert!(args.iter().any(|arg| arg.contains("STREAMNEST-DL")));
+    }
+
+    #[test]
+    fn uses_documented_output_template_and_explicit_cookie_flags() {
+        let args = base_request(DownloadMode::Video).build_args(None);
+        assert!(has_pair(
+            &args,
+            "--output",
+            "/tmp/downloads/%(title,id|streamnest-video).80s [%(id)s].%(ext)s"
+        ));
+        assert!(has_pair(&args, "--output-na-placeholder", "streamnest"));
+        assert!(args.contains(&"--no-cookies-from-browser".to_string()));
+        assert!(args.contains(&"--no-cookies".to_string()));
+
+        let mut request = base_request(DownloadMode::Video);
+        request.cookies_from_browser = Some("chrome+basictext".to_string());
+        request.cookies_file = Some("/tmp/cookies.txt".to_string());
+        request.add_metadata = true;
+        let args = request.build_args(None);
+        assert!(has_pair(
+            &args,
+            "--cookies-from-browser",
+            "chrome+basictext"
+        ));
+        assert!(has_pair(&args, "--cookies", "/tmp/cookies.txt"));
+        assert!(args.contains(&"--embed-metadata".to_string()));
+        assert!(!args.contains(&"--no-cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn reports_the_real_stderr_error_line() {
+        let lines = vec![
+            "[youtube] Extracting URL".to_string(),
+            "ERROR: Postprocessing: ffmpeg failed".to_string(),
+            "[Metadata] Adding metadata".to_string(),
+        ];
+        assert_eq!(
+            last_error_line(&lines).as_deref(),
+            Some("ERROR: Postprocessing: ffmpeg failed")
+        );
+        let cookie = vec![
+            "ERROR: secretstorage not available as the `secretstorage` module is not installed"
+                .to_string(),
+        ];
+        assert!(last_error_line(&cookie).is_some());
+        assert_eq!(last_error_line(&[]), None);
     }
 
     #[test]

@@ -219,9 +219,10 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             None if app.setup.running => "installing...".to_string(),
             None => "not found".to_string(),
         };
-        let browser_label = match app.state.settings.cookies_from_browser.trim() {
-            value if !value.is_empty() => value.to_string(),
-            _ => "off".to_string(),
+        let cookie = runtime::cookie_setup(&app.state.settings);
+        let browser_label = match &cookie.browser {
+            Some(value) => value.clone(),
+            None => "off".to_string(),
         };
         ui.horizontal_wrapped(|ui| {
             ui::chip(
@@ -257,6 +258,13 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         if !app.setup.status.is_empty() {
             ui.add_space(6.0);
             ui::muted(ui, &app.setup.status);
+        }
+        if !cookie.note.is_empty() {
+            ui.label(
+                RichText::new(format!("• {}", cookie.note))
+                    .size(11.0)
+                    .color(theme::WARNING),
+            );
         }
         for action in app.setup.actions.iter().take(4) {
             ui::muted(ui, &format!("• {action}"));
@@ -420,9 +428,13 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             RichText::new(
                 "Per the yt-dlp EJS wiki: --js-runtimes RUNTIME[:PATH], --no-js-runtimes, \
                  --remote-components ejs:github (EJS solver scripts) and \
-                 --cookies-from-browser BROWSER. Deno 2.3+ is recommended; bun is deprecated \
-                 and capped at 1.3.14. Detected runtimes are applied to downloads and format \
-                 extraction; browser cookies are enabled when a 403/sign-in failure asks for the fix.",
+                 --cookies-from-browser BROWSER[+KEYRING][:PROFILE][::CONTAINER] with the Linux \
+                 keyrings basictext, gnomekeyring, kwallet, kwallet5 and kwallet6. Deno 2.3+ is \
+                 recommended; bun is deprecated and capped at 1.3.14. Chromium cookies on GNOME \
+                 need Python's secretstorage module, which StreamNest installs automatically with \
+                 python3 -m pip when needed (or uses the basictext keyring / no cookies). Detected \
+                 runtimes are applied to downloads and format extraction; browser cookies are \
+                 enabled when a 403/sign-in failure asks for the fix.",
             )
             .size(11.0)
             .color(theme::text_muted(dark)),
