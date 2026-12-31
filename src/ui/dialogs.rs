@@ -25,13 +25,15 @@ fn window(title: &str) -> egui::Window<'static> {
 }
 
 fn result_dialog(app: &mut StreamNestApp, ctx: &egui::Context) {
-    let Some((title, message)) = app.view.result_dialog.clone() else {
+    let Some(dialog) = app.view.result_dialog.clone() else {
         return;
     };
     let mut close = false;
+    let mut fix = false;
+    let mut settings = false;
 
-    window(&title).default_width(460.0).show(ctx, |ui| {
-        let success = title.contains("Completed");
+    window(&dialog.title).default_width(470.0).show(ctx, |ui| {
+        let success = dialog.title.contains("Completed");
         ui.label(
             RichText::new(if success {
                 "DOWNLOAD COMPLETED"
@@ -43,15 +45,38 @@ fn result_dialog(app: &mut StreamNestApp, ctx: &egui::Context) {
             .color(theme::success_or_error(!success)),
         );
         ui.add_space(8.0);
-        ui.label(RichText::new(message.clone()).size(12.5));
+        ui.label(RichText::new(dialog.message.clone()).size(12.5));
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui::primary_button(ui, "OK", true) {
                 close = true;
             }
+            if dialog.fix_for.is_some() {
+                if ui::secondary_button(ui, "Open settings", true) {
+                    settings = true;
+                }
+                if ui::secondary_button(ui, "Fix automatically", !app.setup.running) {
+                    fix = true;
+                }
+            }
         });
+        if dialog.fix_for.is_some() {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Fix automatically updates yt-dlp, installs a JS runtime if needed, enables cookies from your detected browser and retries.")
+                    .size(11.0)
+                    .color(theme::text_muted(ui.visuals().dark_mode)),
+            );
+        }
     });
 
+    if let Some(context) = dialog.fix_for {
+        if fix {
+            app.fix_automatically(context);
+        } else if settings {
+            app.open_settings();
+        }
+    }
     if close {
         app.view.result_dialog = None;
     }

@@ -2,6 +2,44 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.0] - 2026-12-31
+
+### Added — automatic setup (ready to use)
+- New `services/runtime.rs` follows the official yt-dlp documentation: `--js-runtimes RUNTIME[:PATH]`
+  is repeatable, priority is `deno`, `node`, `quickjs`, `bun`, only `deno` is enabled by default,
+  and `--no-js-runtimes` precedes any custom runtime so lower-priority runtimes are really used.
+  Minimum versions match `yt_dlp/utils/_jsruntime.py` (deno 2.3.0, node 22.0.0, quickjs 2023.12.9,
+  bun 1.2.11).
+- On startup a background pass installs the official standalone yt-dlp build when it is missing or
+  older than 30 days (bundles `yt-dlp-ejs`), detects JS runtimes on `PATH` and in common locations,
+  installs Deno from its official release zip into the app tools directory when none is usable,
+  detects installed browsers and applies the detected runtime to every download/metadata request.
+- Browser detection covers every `--cookies-from-browser` value in the docs: brave, chrome,
+  chromium, edge, firefox, opera, safari, vivaldi, whale (binaries, profile dirs and OS-specific
+  install locations).
+- `FormatExtractor` now receives the same JS runtime, cookies and proxy flags as downloads, so
+  **Load formats** and playlist extraction work on sites that need EJS or a signed-in session.
+- **Settings → Quick setup** shows detection status chips, a one-click **Detect & fix
+  automatically** button, one-click **Install / update yt-dlp**, and detected-only JS runtime and
+  browser cookie dropdowns (plus a custom value field). Failure dialogs gained **Fix automatically**
+  and **Open settings**; the fix enables cookies from a detected browser on 403/sign-in errors and
+  retries the download.
+
+### Added — companion browser extension
+- New `extension/` ships Manifest V3 builds for Chromium (Chrome, Edge, Brave, Vivaldi, Opera) and
+  Firefox 115+. Toolbar popup sends the current page as Video/Audio, right-click menus send a page or
+  link, and an options page configures the local port and optional token.
+- `services/bridge.rs` serves a loopback-only HTTP endpoint on `127.0.0.1:17836` (`/ping`,
+  `/download`, CORS + private-network preflight), validates URLs with the app's `is_valid_url`,
+  supports `STREAMNEST_EXTENSION_PORT` / `STREAMNEST_EXTENSION_TOKEN`, and forwards links into the
+  app's event loop. No native-messaging host registration is needed.
+- The app embeds and copies both ready-to-load extension folders into its state directory, and
+  release builds publish `streamnest-extension-chromium.zip` / `streamnest-extension-firefox.zip`.
+
+### Tests
+- 14 new unit tests: runtime version parsing/minimums/flag syntax, browser key coverage, Deno release
+  URL, yt-dlp argument ordering, extension request parsing and CORS responses (70 tests total).
+
 ## [3.3.1] - 2026-12-31
 
 ### Fixed — UI responsiveness

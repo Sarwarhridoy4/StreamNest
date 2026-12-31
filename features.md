@@ -1,6 +1,6 @@
 # StreamNest features
 
-Status of yt-dlp capabilities in the pure-Rust implementation (v3.3.1).
+Status of yt-dlp capabilities in the pure-Rust implementation (v3.4.0).
 ✅ implemented · ⬜ planned
 
 ## Downloads
@@ -75,6 +75,8 @@ Status of yt-dlp capabilities in the pure-Rust implementation (v3.3.1).
 | Save thumbnail image to disk | ✅ (original bytes + detected extension) |
 | YouTube-inspired dark/light theme | ✅ (red accent, neutral surfaces) |
 | Responsive wrapping layout + dock/window icon | ✅ (width-aware cells, embedded 256 px icon) |
+| Automatic runtime / browser detection and install | ✅ (deno, node, quickjs, bun; 9 browsers; auto-update yt-dlp) |
+| Companion browser extension | ✅ (Chromium MV3 + Firefox MV3, loopback bridge, right-click send) |
 | Live OS theme change detection | ⬜ (uses launch-time detection) |
 | Portable FFmpeg binary download | ⬜ (package managers only) |
 | Concurrent (parallel) downloads | ⬜ (sequential queue by design) |

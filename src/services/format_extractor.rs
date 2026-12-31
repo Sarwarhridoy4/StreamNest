@@ -63,16 +63,26 @@ pub struct PlaylistInfo {
 #[derive(Clone, Debug)]
 pub struct FormatExtractor {
     ytdlp: YtDlp,
+    /// Environment flags (JS runtime, cookies, proxy) shared with downloads.
+    env_args: Vec<String>,
 }
 
 impl FormatExtractor {
     pub fn new(ytdlp: YtDlp) -> Self {
-        Self { ytdlp }
+        Self {
+            ytdlp,
+            env_args: Vec::new(),
+        }
     }
 
     /// Points the extractor at a freshly located yt-dlp binary.
     pub fn set_ytdlp(&mut self, ytdlp: YtDlp) {
         self.ytdlp = ytdlp;
+    }
+
+    /// Refreshes the flags every metadata/playlist dump runs with.
+    pub fn set_env_args(&mut self, args: Vec<String>) {
+        self.env_args = args;
     }
 
     fn dump_json(&self, url: &str, extra: &[&str]) -> Result<Value, String> {
@@ -89,6 +99,7 @@ impl FormatExtractor {
                 "--no-warnings",
             ])
             .args(extra)
+            .args(&self.env_args)
             .arg(url)
             .stdin(Stdio::null())
             .stderr(Stdio::piped())

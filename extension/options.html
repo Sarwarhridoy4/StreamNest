@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>StreamNest Companion settings</title>
+    <link rel="stylesheet" href="popup.css" />
+    <style>
+      body { width: auto; max-width: 620px; padding: 24px; }
+      .group { margin-top: 18px; padding: 16px; background: var(--card); border-radius: 12px; }
+      .group h2 { margin: 0 0 12px; font-size: 14px; }
+      .group p { margin: 6px 0; color: var(--muted); font-size: 12px; }
+      button.primary { width: auto; margin-top: 14px; }
+      code { color: #fff; background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" />
+      <div><h1>StreamNest Companion</h1><p>Send pages and links to the desktop app</p></div>
+    </header>
+
+    <div class="group">
+      <h2>Connection</h2>
+      <label class="field-label" for="port">Local port (set STREAMNEST_EXTENSION_PORT in the app if changed)</label>
+      <input id="port" type="number" min="1" max="65535" />
+      <div style="margin-top: 12px">
+        <label class="field-label" for="token">Optional token (STREAMNEST_EXTENSION_TOKEN)</label>
+        <input id="token" type="text" spellcheck="false" placeholder="leave empty unless configured" />
+      </div>
+      <button id="save" class="primary">Save</button>
+      <p id="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>Install on a major browser</h2>
+      <p><strong>Chrome, Edge, Brave, Vivaldi, Opera (Chromium):</strong> open <code>chrome://extensions</code>
+         (or <code>edge://extensions</code> / <code>brave://extensions</code>), enable
+         <strong>Developer mode</strong>, choose <strong>Load unpacked</strong> and select the
+         <code>chromium</code> folder from the StreamNest extension directory.</p>
+      <p><strong>Firefox:</strong> open <code>about:debugging#/runtime/this-firefox</code>, choose
+         <strong>Load Temporary Add-on</strong> and select <code>manifest.json</code> inside the
+         <code>firefox</code> folder. For a permanent install, use the signed
+         <code>.xpi</code>/zip from the release assets.</p>
+      <p>The app copies both ready-to-load folders into its state directory on startup; the
+         Settings → Companion extension card can open that folder for you.</p>
+    </div>
+    <script src="options.js"></script>
+  </body>
+</html>

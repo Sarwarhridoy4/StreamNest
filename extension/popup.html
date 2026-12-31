@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StreamNest</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" />
+      <div>
+        <h1>StreamNest</h1>
+        <p id="connection">Checking app…</p>
+      </div>
+    </header>
+
+    <label class="field-label" for="url">Current page</label>
+    <input id="url" type="text" spellcheck="false" />
+
+    <div class="row">
+      <div>
+        <label class="field-label" for="mode">Download as</label>
+        <select id="mode">
+          <option value="video">Video (MP4)</option>
+          <option value="audio">Audio (MP3)</option>
+        </select>
+      </div>
+      <label class="check">
+        <input id="autostart" type="checkbox" checked />
+        <span>Start download</span>
+      </label>
+    </div>
+
+    <button id="send" class="primary">Send to StreamNest</button>
+    <p id="status" role="status"></p>
+
+    <footer>
+      <a href="#" id="options">Settings</a>
+      <span>Right-click a link for quick send</span>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>

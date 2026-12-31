@@ -1,13 +1,16 @@
 use std::path::{Path, PathBuf};
 
 use crate::app::{
-    parse_optional_float, parse_positive_int, AppEvent, FolderPicker, LogKind, StreamNestApp,
+    parse_optional_float, parse_positive_int, AppEvent, FolderPicker, LogKind, ResultDialog,
+    StreamNestApp, Tab,
 };
+use crate::services::bridge;
 use crate::services::downloader::{
     DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
 };
 use crate::services::ffmpeg::{self, InstallStep};
 use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo, QualityOption};
+use crate::services::runtime::{self, SetupReport};
 use crate::services::thumbnail;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{
@@ -305,7 +308,8 @@ impl StreamNestApp {
             write_annotations: settings.write_annotations,
             add_metadata: settings.add_metadata,
             playlist_random: settings.playlist_random,
-            js_runtimes: non_empty(&settings.js_runtimes),
+            js_runtimes: non_empty(&settings.js_runtimes)
+                .or_else(|| self.environment.recommended_runtime_value()),
             user_agent: non_empty(&settings.user_agent),
             referer: non_empty(&settings.referer),
             socket_timeout: settings.socket_timeout,
@@ -517,9 +521,17 @@ impl StreamNestApp {
         if result.success {
             self.append_history(context, &result.message);
             self.show_toast("Download completed.", theme::SUCCESS);
-            self.view.result_dialog = Some(("Download Completed".to_string(), result.message));
+            self.view.result_dialog = Some(ResultDialog {
+                title: "Download Completed".to_string(),
+                message: result.message,
+                fix_for: None,
+            });
         } else {
-            self.view.result_dialog = Some(("Download Failed".to_string(), result.message));
+            self.view.result_dialog = Some(ResultDialog {
+                title: "Download Failed".to_string(),
+                message: result.message,
+                fix_for: None,
+            });
         }
     }
 
@@ -537,31 +549,36 @@ impl StreamNestApp {
 
         if has("http error 403") || has("403: forbidden") {
             return Some(
-                "The site rejected the media request (HTTP 403). YouTube usually needs a current \
-                 yt-dlp build and a JavaScript runtime: press \"Install / update yt-dlp\" in \
-                 Settings, and set a JS runtime there if yt-dlp asks for one. Signed-out sessions \
-                 can also trigger 403 - enable \"Cookies from browser\" with your browser selected."
+                "The site rejected the media request (HTTP 403). YouTube needs a current yt-dlp \
+                 build, a JavaScript runtime and sometimes a signed-in session. Press \
+                 \"Fix automatically\" to update yt-dlp, enable the detected JS runtime and use \
+                 cookies from your detected browser, or open Settings -> Quick setup to choose \
+                 them yourself."
                     .to_string(),
             );
         }
         if has("sign in to confirm") || has("please sign in") || has("confirm your age") {
             return Some(
-                "This video needs a signed-in session. In Settings pick \"Cookies from browser\" \
-                 (e.g. chrome or firefox) or supply an exported cookies.txt file."
+                "This video needs a signed-in session. Press \"Fix automatically\" to use cookies \
+                 from your detected browser, or open Settings -> Quick setup to pick a browser \
+                 (brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale) or an \
+                 exported cookies.txt file."
                     .to_string(),
             );
         }
-        if has("no supported javascript runtime") || has("js runtime") {
+        if has("no supported javascript runtime") || has("js runtime") || has("yt-dlp-ejs") {
             return Some(
-                "yt-dlp needs a JavaScript runtime for this site. Install deno (deno.com) or set \
-                 Settings -> JS runtime to something like \"node\" or \"deno:/path/to/deno\"."
+                "yt-dlp needs a JavaScript runtime for yt-dlp-ejs (deno, node, quickjs or bun). \
+                 Press \"Fix automatically\" to install Deno and apply it, or pick a detected \
+                 runtime in Settings -> Quick setup."
                     .to_string(),
             );
         }
         if has("older than 90 days") || has("unsupported url") {
             return Some(
-                "Your yt-dlp build looks stale. Press \"Install / update yt-dlp\" in Settings to \
-                 fetch the current standalone binary (apt builds are often months behind)."
+                "Your yt-dlp build looks stale. Press \"Fix automatically\" or \
+                 \"Install / update yt-dlp\" in Settings -> Quick setup to fetch the current \
+                 official standalone binary (apt builds are often months behind)."
                     .to_string(),
             );
         }
@@ -594,11 +611,16 @@ impl StreamNestApp {
             self.push_ytdlp_log(format!("HINT: {hint}"));
             self.show_toast("Download failed - see the hint in the log.", theme::WARNING);
         }
+        let fix_for = hint.is_some().then_some(context);
         let body = match hint {
             Some(hint) => format!("{message}\n\n{hint}"),
             None => message,
         };
-        self.view.result_dialog = Some(("Download Error".to_string(), body));
+        self.view.result_dialog = Some(ResultDialog {
+            title: "Download Error".to_string(),
+            message: body,
+            fix_for,
+        });
     }
 
     fn append_history(&mut self, context: DownloadContext, message: &str) {
@@ -847,6 +869,149 @@ impl StreamNestApp {
         self.ytdlp = located;
     }
 
+    // ------------------------------------------------------------ auto setup
+
+    /// Runs the official-docs-compliant bootstrap on a worker thread.
+    pub fn start_auto_setup(&mut self) {
+        if self.setup.running {
+            return;
+        }
+        self.setup.running = true;
+        self.setup.status =
+            "Checking yt-dlp, JavaScript runtimes and installed browsers...".to_string();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let report = runtime::auto_setup();
+            let _ = tx.send(AppEvent::AutoSetup(report));
+        });
+    }
+
+    /// Triggered by "Fix automatically" in a failure dialog: setup, then retry the download.
+    pub fn fix_automatically(&mut self, context: DownloadContext) {
+        self.view.result_dialog = None;
+        self.setup.retry = Some(context);
+        self.start_auto_setup();
+        self.show_toast("Detecting and installing what is missing...", theme::INFO);
+    }
+
+    pub fn open_settings(&mut self) {
+        self.view.result_dialog = None;
+        self.view.show_welcome = false;
+        self.view.tab = Tab::Settings;
+    }
+
+    pub fn handle_auto_setup(&mut self, report: SetupReport) {
+        self.setup.running = false;
+        self.setup.actions = report.actions.clone();
+        self.setup.errors = report.errors.clone();
+        self.environment = report.environment.clone();
+        if !report.ytdlp_version.is_empty() {
+            self.ytdlp_version = report.ytdlp_version.clone();
+        }
+        self.reload_ytdlp();
+
+        let mut applied: Vec<String> = Vec::new();
+        if self.state.settings.js_runtimes.trim().is_empty() {
+            let values = self.environment.runtime_values();
+            if !values.is_empty() {
+                self.state.settings.js_runtimes = values.join(", ");
+                self.text.js_runtimes = self.state.settings.js_runtimes.clone();
+                applied.push("JS runtime".to_string());
+            }
+        }
+        // Only turn on browser cookies when a 403 / sign-in failure asked for the fix.
+        if self.setup.retry.is_some()
+            && self.state.settings.cookies_from_browser.trim().is_empty()
+            && self.state.settings.cookies_file.trim().is_empty()
+        {
+            if let Some(browser) = self.environment.first_browser() {
+                self.state.settings.cookies_from_browser = browser.key.clone();
+                applied.push(format!("{} cookies", browser.label));
+            }
+        }
+        self.setup.status = if applied.is_empty() {
+            "Everything needed is ready.".to_string()
+        } else {
+            format!("Applied automatically: {}.", applied.join(", "))
+        };
+
+        for action in &report.actions {
+            self.push_ytdlp_log(format!("SETUP: {action}"));
+        }
+        for error in &report.errors {
+            self.push_ytdlp_log(format!("SETUP WARNING: {error}"));
+        }
+        self.refresh_extractor_options();
+        self.save_settings();
+        self.show_toast(
+            if report.errors.is_empty() {
+                "StreamNest is ready to use.".to_string()
+            } else {
+                "Setup finished with warnings - check the yt-dlp log.".to_string()
+            },
+            if report.errors.is_empty() {
+                theme::SUCCESS
+            } else {
+                theme::WARNING
+            },
+        );
+
+        if let Some(context) = self.setup.retry.take() {
+            self.retry_download(context);
+        }
+    }
+
+    fn retry_download(&mut self, context: DownloadContext) {
+        match context {
+            DownloadContext::Single => self.start_single_download(),
+            DownloadContext::Playlist => self.start_playlist_download(),
+        }
+    }
+
+    /// Keeps metadata extraction in sync with the same environment flags as downloads.
+    pub fn refresh_extractor_options(&mut self) {
+        self.extractor.set_env_args(runtime::extractor_args(
+            &self.state.settings,
+            &self.environment,
+        ));
+    }
+
+    // ----------------------------------------------------- companion extension
+
+    pub fn handle_extension_request(&mut self, request: bridge::ExtensionRequest) {
+        if !is_valid_url(&request.url) {
+            self.show_toast("Browser extension sent an invalid URL.", theme::ERROR);
+            return;
+        }
+        self.view.show_welcome = false;
+        self.view.tab = Tab::Single;
+        self.view.result_dialog = None;
+        self.text.media_url = request.url.clone();
+        self.state.url = request.url;
+        self.state.mode = DownloadMode::from_str(&request.mode);
+        self.request_formats();
+        if request.autostart {
+            self.start_single_download();
+        }
+        self.show_toast("Link received from the browser extension.", theme::INFO);
+    }
+
+    pub fn open_extension_folder(&mut self, firefox: bool) {
+        let _ = bridge::install_files();
+        let dir = if firefox {
+            bridge::firefox_dir()
+        } else {
+            bridge::chromium_dir()
+        };
+        match crate::platform::open_in_file_manager(&dir) {
+            Ok(()) => self.set_status(format!("Opening extension folder: {}", dir.display())),
+            Err(error) => {
+                self.set_status(format!("Extension folder: {} ({error})", dir.display()));
+                self.show_toast(error, theme::WARNING);
+            }
+        }
+    }
+
     // --------------------------------------------------------------- settings
 
     pub fn sync_settings_from_buffers(&mut self) {
@@ -867,11 +1032,13 @@ impl StreamNestApp {
         settings.user_agent = buffer.user_agent.trim().to_string();
         settings.referer = buffer.referer.trim().to_string();
         settings.socket_timeout = parse_optional_float(&buffer.socket_timeout);
+        self.refresh_extractor_options();
     }
 
     pub fn reset_settings(&mut self) {
         self.state.settings = Settings::default();
         self.reload_settings_buffers();
+        self.refresh_extractor_options();
         self.save_settings();
         self.set_status("Settings reset to defaults.");
         self.show_toast("Settings reset to defaults.", theme::INFO);

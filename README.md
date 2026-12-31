@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.3.1
+- **Version:** 3.4.0
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -27,6 +27,8 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | FFmpeg | Detection with version parsing, platform-specific install hints, guided auto-install (apt/dnf/yum/pacman/zypper/brew/winget) |
 | History | Fernet-encrypted local history (50 entries) with details dialog and erase confirmation |
 | Settings | Encrypted persistence of all engine options, debounced writes |
+| Automatic setup | Detects/installs a JS runtime (Deno/Node/QuickJS/Bun), keeps yt-dlp current, detects 9 browsers, applies `--js-runtimes` and cookies automatically; one-click "Fix automatically" on failures |
+| Companion extension | Bundled Manifest V3 extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox; send the current page or right-click a link straight into the app |
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
 | UI | YouTube-inspired red/dark/light themes, rendered 16:9 thumbnail previews, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
@@ -41,7 +43,8 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Rust 1.76+ (`cargo`) | Building the app |
 | [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) standalone binary | Download engine (found on `PATH`, downloaded by the app, or set `STREAMNEST_YTDLP`) |
 | [`ffmpeg`](https://ffmpeg.org/) | Merge/remux, MP3 extraction, subtitle/thumbnail embedding |
-| `curl` or `wget` | Fetching thumbnail previews (argv-only, no Rust HTTP/TLS stack) |
+| A JavaScript runtime (`deno` 2.3+, `node` 22+, `quickjs` or `bun`) | Needed by `yt-dlp-ejs` for full YouTube support; StreamNest installs Deno for you if none is found |
+| `curl` or `wget` | Fetching thumbnail previews and installing the standalone yt-dlp/Deno binaries (argv-only) |
 
 Linux additionally needs the usual desktop build libraries for `winit`/`glutin`:
 
@@ -65,7 +68,8 @@ The binary is written to `target/release/streamnest`.
 
 ### Prebuilt packages
 
-Every tagged release ships four self-contained packages (no Python required):
+Every tagged release ships four self-contained desktop packages plus two browser-extension zips
+(no Python required):
 
 | Platform | File | Install |
 | --- | --- | --- |
@@ -73,6 +77,30 @@ Every tagged release ships four self-contained packages (no Python required):
 | Debian / Ubuntu | `streamnest_<version>_amd64.deb` | `sudo apt install ./streamnest_<version>_amd64.deb` |
 | Fedora / RHEL / openSUSE | `streamnest-<version>-1.x86_64.rpm` | `sudo dnf install ./streamnest-<version>-1.x86_64.rpm` |
 | Windows 10/11 (x64) | `streamnest-<version>-x86_64.msi` | double-click |
+| Chromium browsers | `streamnest-extension-chromium.zip` | `chrome://extensions` → Developer mode → Load unpacked |
+| Firefox 115+ | `streamnest-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
+
+### Automatic setup (ready to use)
+
+On launch StreamNest runs a background setup pass that follows the official yt-dlp guidance: it
+installs the current standalone yt-dlp build when it is missing or more than 30 days old (that build
+bundles `yt-dlp-ejs`), detects Deno/Node/QuickJS/Bun on `PATH` and in common install locations,
+installs Deno into the app's tools directory when no supported runtime exists, detects installed
+browsers and applies the detected runtime to every download and metadata request. **Settings → Quick
+setup** shows the detected values, offers one-click **Detect & fix automatically**, and lets you
+choose a JS runtime or browser cookies directly. Failure dialogs have **Fix automatically** and
+**Open settings** buttons; the fix also enables cookies from your detected browser on 403/sign-in
+errors and retries the download.
+
+### Companion browser extension
+
+The app embeds the extension and copies ready-to-load `chromium` and `firefox` folders to its local
+state directory (**Settings → Companion browser extension → Open ... folder**). The toolbar popup
+sends the current page (Video/Audio, with optional auto-start); right-clicking a page or link adds
+**Download this page/link with StreamNest**. A loopback-only bridge on `127.0.0.1:17836` receives
+the URL, validates it with the same rules as a typed link, loads formats and starts the download.
+Set `STREAMNEST_EXTENSION_PORT` / `STREAMNEST_EXTENSION_TOKEN` to override the port or require a
+secret, and put the same values in the extension's options page. See `extension/README.md`.
 
 ### Install yt-dlp / FFmpeg
 
@@ -182,6 +210,7 @@ StreamNest/
 │       ├── history_store.rs    # Encrypted history persistence
 │       └── settings_store.rs   # Encrypted settings persistence
 ├── assets/                     # App icons (embedded at compile time)
+├── extension/                  # Companion extension (Chromium + Firefox MV3)
 └── .github/workflows/ci.yml    # fmt, clippy, tests, packaging
 ```
 
@@ -195,10 +224,11 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The suite contains 56 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+The suite contains 70 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
 playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
 PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
-FFmpeg version parsing, password validation and encrypted-store round-trips.
+FFmpeg version parsing, password validation, encrypted-store round-trips, runtime version detection,
+yt-dlp runtime flag construction, and companion-bridge request parsing/CORS responses.
 
 ---
 

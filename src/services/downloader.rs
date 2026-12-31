@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::services::format_extractor::FormatExtractor;
+use crate::services::runtime;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{DownloadContext, DownloadMode};
 use crate::utils::file_manager::{is_download_size_allowed, MAX_DOWNLOAD_SIZE};
@@ -303,11 +304,15 @@ impl DownloadRequest {
             "--format-sort",
             trimmed_option(&self.format_sort),
         );
-        push_opt(
-            &mut args,
-            "--js-runtimes",
-            trimmed_option(&self.js_runtimes),
-        );
+        // Official docs: --js-runtimes RUNTIME[:PATH] is repeatable, and --no-js-runtimes
+        // must come first so a detected lower-priority runtime is actually used.
+        let runtimes = runtime::split_runtime_values(self.js_runtimes.as_deref().unwrap_or(""));
+        if !runtimes.is_empty() {
+            push_flag(&mut args, "--no-js-runtimes");
+            for value in runtimes {
+                push_value(&mut args, "--js-runtimes", &value);
+            }
+        }
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));
         if let Some(value) = self.socket_timeout {
@@ -848,6 +853,32 @@ mod tests {
         assert!(args.contains(&"--skip-unavailable".to_string()));
         assert!(args.contains(&"--no-abort-on-error".to_string()));
         assert!(args.contains(&"--playlist-reverse".to_string()));
+    }
+
+    #[test]
+    fn passes_every_detected_js_runtime_in_documented_order() {
+        let mut request = base_request(DownloadMode::Video);
+        request.js_runtimes = Some("deno:/bin/deno, node".to_string());
+        let args = request.build_args(None);
+        let no_js = args
+            .iter()
+            .position(|arg| arg == "--no-js-runtimes")
+            .expect("no-js-runtimes");
+        let first = args
+            .iter()
+            .position(|arg| arg == "--js-runtimes")
+            .expect("js-runtimes");
+        assert!(no_js < first);
+        assert!(has_pair(&args, "--js-runtimes", "deno:/bin/deno"));
+        assert!(has_pair(&args, "--js-runtimes", "node"));
+        assert!(args.iter().filter(|arg| *arg == "--js-runtimes").count() == 2);
+    }
+
+    #[test]
+    fn does_not_add_runtime_flags_when_none_configured() {
+        let args = base_request(DownloadMode::Video).build_args(None);
+        assert!(!args.contains(&"--js-runtimes".to_string()));
+        assert!(!args.contains(&"--no-js-runtimes".to_string()));
     }
 
     #[test]
