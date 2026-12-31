@@ -431,8 +431,9 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                  --cookies-from-browser BROWSER[+KEYRING][:PROFILE][::CONTAINER] with the Linux \
                  keyrings basictext, gnomekeyring, kwallet, kwallet5 and kwallet6. Deno 2.3+ is \
                  recommended; bun is deprecated and capped at 1.3.14. Chromium cookies on GNOME \
-                 need Python's secretstorage module, which StreamNest installs automatically with \
-                 python3 -m pip when needed (or uses the basictext keyring / no cookies). Detected \
+                 need Python's secretstorage module, which StreamNest installs system-wide with \
+                 apt / pip --break-system-packages (asking for the sudo password on Linux) when \
+                 needed, or uses the basictext keyring / no cookies. Detected \
                  runtimes are applied to downloads and format extraction; browser cookies are \
                  enabled when a 403/sign-in failure asks for the fix.",
             )

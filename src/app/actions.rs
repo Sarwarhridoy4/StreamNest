@@ -597,9 +597,9 @@ impl StreamNestApp {
                 "Chromium cookies on Linux need a keyring. Per the yt-dlp docs, use \
                  --cookies-from-browser BROWSER[+KEYRING] with basictext, gnomekeyring, kwallet, \
                  kwallet5 or kwallet6; the GNOME keyring needs Python's secretstorage module. \
-                 Press \"Fix automatically\" to install secretstorage with Python (or disable \
-                 browser cookies and retry with --no-cookies-from-browser / --no-cookies), or \
-                 choose a keyring in Settings -> Quick setup."
+                 Press \"Fix automatically\" to install secretstorage system-wide (a Linux sudo \
+                 password dialog appears if needed), or disable browser cookies and retry with \
+                 --no-cookies-from-browser / --no-cookies. Choose a keyring in Quick setup."
                     .to_string(),
             );
         }
@@ -1037,38 +1037,14 @@ impl StreamNestApp {
                 applied.push("JS runtime (automatic detection)".to_string());
             }
         }
-        // Normalise the saved browser value into the documented
-        // BROWSER[+KEYRING][:PROFILE][::CONTAINER] syntax before any yt-dlp invocation.
-        let cookie = runtime::cookie_setup(&self.state.settings);
-        if let Some(value) = &cookie.browser {
-            let normalized = value.clone();
-            if normalized != self.state.settings.cookies_from_browser.trim() {
-                self.state.settings.cookies_from_browser = normalized.clone();
-                applied.push(format!("browser cookie keyring ({normalized})"));
-            }
-        } else if !self.state.settings.cookies_from_browser.trim().is_empty() {
-            self.state.settings.cookies_from_browser.clear();
-            applied.push("unsupported browser cookies disabled".to_string());
-        }
-        if !cookie.note.is_empty() {
-            self.push_ytdlp_log(format!("COOKIES: {}", cookie.note));
-        }
+        self.apply_cookie_setup(&mut applied);
         if self.setup.repair_cookies {
             self.setup.repair_cookies = false;
             let python_failed = report
                 .errors
                 .iter()
                 .any(|error| error.to_ascii_lowercase().contains("secretstorage"));
-            if python_failed && !self.state.settings.cookies_from_browser.trim().is_empty() {
-                self.state.settings.cookies_from_browser.clear();
-                applied.push("browser cookies disabled (keyring unavailable)".to_string());
-                self.push_ytdlp_log(
-                    "COOKIES: disabled browser cookies after the keyring failure; retrying \
-                     with --no-cookies-from-browser.",
-                );
-            } else if runtime::secretstorage_available() {
-                applied.push("Python secretstorage (GNOME keyring)".to_string());
-            }
+            self.repair_cookies(python_failed, &mut applied);
         }
         // Only turn on browser cookies when a 403 / sign-in failure asked for the fix, and
         // prefer a browser that needs no OS keyring.
@@ -1111,6 +1087,119 @@ impl StreamNestApp {
             },
         );
 
+        if report.needs_password {
+            self.view.sudo_password = Some(String::new());
+            self.view.password_error = None;
+            self.set_status("Administrator password needed to install Python secretstorage.");
+        } else if let Some(context) = self.setup.retry.take() {
+            self.retry_download(context);
+        }
+    }
+
+    /// Normalises the saved browser value into the documented
+    /// BROWSER[+KEYRING][:PROFILE][::CONTAINER] syntax before any yt-dlp invocation.
+    fn apply_cookie_setup(&mut self, applied: &mut Vec<String>) {
+        let cookie = runtime::cookie_setup(&self.state.settings);
+        if let Some(value) = &cookie.browser {
+            let normalized = value.clone();
+            if normalized != self.state.settings.cookies_from_browser.trim() {
+                self.state.settings.cookies_from_browser = normalized.clone();
+                applied.push(format!("browser cookie keyring ({normalized})"));
+            }
+        } else if !self.state.settings.cookies_from_browser.trim().is_empty() {
+            self.state.settings.cookies_from_browser.clear();
+            applied.push("unsupported browser cookies disabled".to_string());
+        }
+        if !cookie.note.is_empty() {
+            self.push_ytdlp_log(format!("COOKIES: {}", cookie.note));
+        }
+    }
+
+    /// Disables browser cookies when the keyring cannot be repaired; otherwise keeps the
+    /// automatically normalised (possibly system-secretstorage-backed) value.
+    fn repair_cookies(&mut self, python_failed: bool, applied: &mut Vec<String>) {
+        if python_failed && !self.state.settings.cookies_from_browser.trim().is_empty() {
+            self.state.settings.cookies_from_browser.clear();
+            applied.push("browser cookies disabled (keyring unavailable)".to_string());
+            self.push_ytdlp_log(
+                "COOKIES: disabled browser cookies after the keyring failure; retrying with \
+                 --no-cookies-from-browser.",
+            );
+        } else if runtime::secretstorage_available() {
+            applied.push("Python secretstorage (GNOME keyring)".to_string());
+        }
+    }
+
+    /// Runs the system-wide secretstorage install with the sudo password the user entered.
+    pub fn submit_sudo_password(&mut self) {
+        let password = self.view.sudo_password.clone().unwrap_or_default();
+        if let Err(error) = ffmpeg::validate_password(&password) {
+            self.view.password_error = Some(error);
+            return;
+        }
+        self.view.sudo_password = None;
+        self.view.password_error = None;
+        self.setup.running = true;
+        self.setup.status = "Installing Python secretstorage system-wide...".to_string();
+        self.push_ytdlp_log("SETUP: Installing Python secretstorage with administrator rights.");
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = runtime::install_secretstorage_with_password(&password);
+            let _ = tx.send(AppEvent::SecretstorageInstalled(result));
+        });
+    }
+
+    /// Skipping the privileged install still works: +basictext or no browser cookies.
+    pub fn cancel_sudo_password(&mut self) {
+        self.view.sudo_password = None;
+        self.view.password_error = None;
+        self.push_ytdlp_log(
+            "COOKIES: system install skipped; continuing with the +basictext keyring or without \
+             browser cookies.",
+        );
+        let mut applied = Vec::new();
+        self.apply_cookie_setup(&mut applied);
+        self.refresh_extractor_options();
+        self.save_settings();
+        if let Some(context) = self.setup.retry.take() {
+            self.retry_download(context);
+        }
+    }
+
+    pub fn handle_secretstorage_installed(&mut self, result: Result<String, String>) {
+        self.setup.running = false;
+        match &result {
+            Ok(message) => {
+                self.push_ytdlp_log(format!("SETUP: {message}"));
+                self.setup.actions.push(message.clone());
+                self.setup.status =
+                    "Python secretstorage installed for GNOME-keyring cookies.".to_string();
+            }
+            Err(error) => {
+                self.push_ytdlp_log(format!("SETUP WARNING: {error}"));
+                self.setup.errors.push(error.clone());
+                self.setup.status =
+                    "System install failed; using the basictext keyring or no browser cookies."
+                        .to_string();
+            }
+        }
+        let mut applied = Vec::new();
+        self.apply_cookie_setup(&mut applied);
+        self.repair_cookies(result.is_err(), &mut applied);
+        self.refresh_extractor_options();
+        self.save_settings();
+        self.show_toast(
+            if result.is_ok() {
+                "secretstorage installed; browser cookies are ready."
+            } else {
+                "System install failed - downloads will continue without keyring cookies."
+            },
+            if result.is_ok() {
+                theme::SUCCESS
+            } else {
+                theme::WARNING
+            },
+        );
         if let Some(context) = self.setup.retry.take() {
             self.retry_download(context);
         }
