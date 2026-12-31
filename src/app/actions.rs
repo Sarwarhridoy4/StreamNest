@@ -1064,8 +1064,7 @@ impl StreamNestApp {
                 applied.push("browser cookies disabled (keyring unavailable)".to_string());
                 self.push_ytdlp_log(
                     "COOKIES: disabled browser cookies after the keyring failure; retrying \
-                     with --no-cookies-from-browser."
-                        .to_string(),
+                     with --no-cookies-from-browser.",
                 );
             } else if runtime::secretstorage_available() {
                 applied.push("Python secretstorage (GNOME keyring)".to_string());

@@ -577,10 +577,6 @@ impl Environment {
             .collect()
     }
 
-    pub fn first_browser(&self) -> Option<&Browser> {
-        self.browsers.first()
-    }
-
     /// Cookie source needing the fewest extra dependencies (Firefox/Safari need no keyring).
     pub fn best_cookie_browser(&self) -> Option<&Browser> {
         self.browsers
