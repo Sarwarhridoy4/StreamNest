@@ -36,6 +36,9 @@ impl StreamNestApp {
     // ---------------------------------------------------------------- formats
 
     pub fn request_formats(&mut self) {
+        if !self.ensure_runtime_ready(DownloadContext::Single) {
+            return;
+        }
         self.state.url = self.text.media_url.trim().to_string();
         if !is_valid_url(&self.state.url) {
             self.set_status("Invalid URL. Please enter a valid link.");
@@ -179,6 +182,9 @@ impl StreamNestApp {
     // --------------------------------------------------------------- playlist
 
     pub fn request_playlist(&mut self) {
+        if !self.ensure_runtime_ready(DownloadContext::Playlist) {
+            return;
+        }
         let url = self.playlist.url.trim().to_string();
         if !is_valid_url(&url) {
             self.set_playlist_status("Invalid playlist URL.");
@@ -308,8 +314,10 @@ impl StreamNestApp {
             write_annotations: settings.write_annotations,
             add_metadata: settings.add_metadata,
             playlist_random: settings.playlist_random,
-            js_runtimes: non_empty(&settings.js_runtimes)
-                .or_else(|| self.environment.recommended_runtime_value()),
+            js_runtimes: non_empty(
+                &runtime::js_runtime_values(settings, &self.environment).join(", "),
+            ),
+            remote_components: non_empty(&settings.remote_components),
             user_agent: non_empty(&settings.user_agent),
             referer: non_empty(&settings.referer),
             socket_timeout: settings.socket_timeout,
@@ -320,6 +328,13 @@ impl StreamNestApp {
     }
 
     pub fn start_single_download(&mut self) {
+        if !self.ensure_runtime_ready(DownloadContext::Single) {
+            return;
+        }
+        self.launch_single_download();
+    }
+
+    fn launch_single_download(&mut self) {
         self.state.url = self.text.media_url.trim().to_string();
         if !is_valid_url(&self.state.url) {
             self.set_status("Invalid URL. Please enter a valid link.");
@@ -365,6 +380,13 @@ impl StreamNestApp {
     }
 
     pub fn start_playlist_download(&mut self) {
+        if !self.ensure_runtime_ready(DownloadContext::Playlist) {
+            return;
+        }
+        self.launch_playlist_download();
+    }
+
+    fn launch_playlist_download(&mut self) {
         let url = self.playlist.url.trim().to_string();
         if !is_valid_url(&url) {
             self.set_playlist_status("Invalid playlist URL.");
@@ -566,11 +588,28 @@ impl StreamNestApp {
                     .to_string(),
             );
         }
-        if has("no supported javascript runtime") || has("js runtime") || has("yt-dlp-ejs") {
+        if has("no supported javascript runtime")
+            || has("js runtime")
+            || has("yt-dlp-ejs")
+            || has("challenge solver script")
+            || has("signature solving failed")
+            || has("n challenge solving failed")
+        {
             return Some(
-                "yt-dlp needs a JavaScript runtime for yt-dlp-ejs (deno, node, quickjs or bun). \
-                 Press \"Fix automatically\" to install Deno and apply it, or pick a detected \
-                 runtime in Settings -> Quick setup."
+                "Per the yt-dlp EJS wiki, YouTube needs the yt-dlp-ejs solver scripts and a \
+                 supported JS runtime: Deno 2.3+ (recommended), node 22+, QuickJS 2023-12-9+ \
+                 (any QuickJS-ng); bun is deprecated and capped at 1.3.14. StreamNest enables \
+                 --remote-components ejs:github for installs that do not bundle the scripts. \
+                 Press \"Fix automatically\" to install/apply Deno, or choose a runtime and EJS \
+                 mode in Settings -> Quick setup."
+                    .to_string(),
+            );
+        }
+        if has("no such option: --js-runtimes") || has("no such option: --remote-components") {
+            return Some(
+                "This yt-dlp build is too old for external JavaScript runtimes (added in \
+                 2025.11.12). Press \"Fix automatically\" or \"Install / update yt-dlp\" in \
+                 Settings -> Quick setup to get the official standalone build."
                     .to_string(),
             );
         }
@@ -871,6 +910,27 @@ impl StreamNestApp {
 
     // ------------------------------------------------------------ auto setup
 
+    /// Every yt-dlp invocation needs a usable JS runtime. If none is available yet, defer the
+    /// request instead of starting a download that will fail with EJS/403 errors, and retry it
+    /// automatically when the background setup finishes.
+    fn ensure_runtime_ready(&mut self, context: DownloadContext) -> bool {
+        if self.environment.best_runtime().is_some()
+            && runtime::supports_ejs_flags(&self.ytdlp_version)
+        {
+            return true;
+        }
+        self.setup.retry = Some(context);
+        if !self.setup.running {
+            self.start_auto_setup();
+        }
+        self.set_status("Installing the JavaScript runtime yt-dlp needs (Deno)...");
+        self.show_toast(
+            "Setting up the JavaScript runtime; your request will start automatically.",
+            theme::INFO,
+        );
+        false
+    }
+
     /// Runs the official-docs-compliant bootstrap on a worker thread.
     pub fn start_auto_setup(&mut self) {
         if self.setup.running {
@@ -911,12 +971,20 @@ impl StreamNestApp {
         self.reload_ytdlp();
 
         let mut applied: Vec<String> = Vec::new();
-        if self.state.settings.js_runtimes.trim().is_empty() {
-            let values = self.environment.runtime_values();
-            if !values.is_empty() {
-                self.state.settings.js_runtimes = values.join(", ");
-                self.text.js_runtimes = self.state.settings.js_runtimes.clone();
-                applied.push("JS runtime".to_string());
+        // Drop explicit runtime values that cannot run (e.g. a saved "node" when node is not
+        // installed). Detection supplies the rest via the union in js_runtime_values().
+        let configured = runtime::split_runtime_values(&self.state.settings.js_runtimes);
+        let detected = self.environment.runtime_values();
+        let kept: Vec<String> = configured
+            .iter()
+            .filter(|value| detected.contains(value) || runtime::is_runtime_value_usable(value))
+            .cloned()
+            .collect();
+        if kept.len() != configured.len() || configured.is_empty() {
+            self.state.settings.js_runtimes = kept.join(", ");
+            self.text.js_runtimes = self.state.settings.js_runtimes.clone();
+            if !detected.is_empty() {
+                applied.push("JS runtime (automatic detection)".to_string());
             }
         }
         // Only turn on browser cookies when a 403 / sign-in failure asked for the fix.
@@ -929,7 +997,10 @@ impl StreamNestApp {
                 applied.push(format!("{} cookies", browser.label));
             }
         }
-        self.setup.status = if applied.is_empty() {
+        self.setup.status = if self.environment.best_runtime().is_none() {
+            "No usable JavaScript runtime yet - Deno install failed. See the warnings below."
+                .to_string()
+        } else if applied.is_empty() {
             "Everything needed is ready.".to_string()
         } else {
             format!("Applied automatically: {}.", applied.join(", "))
@@ -962,9 +1033,20 @@ impl StreamNestApp {
     }
 
     fn retry_download(&mut self, context: DownloadContext) {
+        if self.environment.best_runtime().is_none()
+            || !runtime::supports_ejs_flags(&self.ytdlp_version)
+        {
+            let message = "yt-dlp or its JavaScript runtime is still unavailable. Update yt-dlp from Quick setup.";
+            self.set_status(message);
+            self.show_toast(message, theme::ERROR);
+            return;
+        }
         match context {
-            DownloadContext::Single => self.start_single_download(),
-            DownloadContext::Playlist => self.start_playlist_download(),
+            DownloadContext::Single => {
+                self.request_formats();
+                self.launch_single_download();
+            }
+            DownloadContext::Playlist => self.launch_playlist_download(),
         }
     }
 

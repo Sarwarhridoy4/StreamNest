@@ -216,6 +216,7 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
         let runtime_label = match app.environment.best_runtime() {
             Some(runtime) => runtime.display(),
+            None if app.setup.running => "installing...".to_string(),
             None => "not found".to_string(),
         };
         let browser_label = match app.state.settings.cookies_from_browser.trim() {
@@ -270,7 +271,10 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
 
         let selected_runtime = if app.text.js_runtimes.trim().is_empty() {
-            "Automatic (detected)".to_string()
+            match app.environment.best_runtime() {
+                Some(runtime) => format!("Automatic ({})", runtime.display()),
+                None => "Automatic (detecting...)".to_string(),
+            }
         } else {
             app.text.js_runtimes.clone()
         };
@@ -278,7 +282,7 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             .environment
             .runtimes
             .iter()
-            .filter(|item| item.supported)
+            .filter(|item| item.is_usable())
             .cloned()
             .collect();
         ui::labeled_width(ui, "JavaScript runtime", 270.0, |ui| {
@@ -302,14 +306,16 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                             )
                             .changed();
                     }
-                    for name in ["deno", "node", "quickjs", "bun"] {
-                        changed |= ui
-                            .selectable_value(
-                                &mut app.text.js_runtimes,
-                                name.to_string(),
-                                format!("{name} (from PATH)"),
-                            )
-                            .changed();
+                    for name in runtime::RUNTIME_NAMES {
+                        if runtime::is_runtime_value_usable(name) {
+                            changed |= ui
+                                .selectable_value(
+                                    &mut app.text.js_runtimes,
+                                    name.to_string(),
+                                    format!("{name} (from PATH)"),
+                                )
+                                .changed();
+                        }
                     }
                 });
         });
@@ -360,12 +366,63 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     }
                 });
         });
+        for item in &app.environment.runtimes {
+            if item.is_usable() {
+                continue;
+            }
+            let reason = item
+                .unsupported_reason
+                .clone()
+                .unwrap_or_else(|| "not usable by yt-dlp".to_string());
+            ui.label(
+                RichText::new(format!("• {} — {reason}", item.display()))
+                    .size(11.0)
+                    .color(theme::WARNING),
+            );
+        }
+
+        let remote_label = match app.state.settings.remote_components.as_str() {
+            "none" => "Off".to_string(),
+            "npm" | "ejs:npm" => "npm (deno/bun)".to_string(),
+            value if !value.is_empty() => value.to_string(),
+            _ => "GitHub (automatic)".to_string(),
+        };
+        ui::labeled_width(ui, "EJS solver scripts", 270.0, |ui| {
+            egui::ComboBox::from_id_salt("remote-components")
+                .selected_text(remote_label)
+                .width(250.0)
+                .show_ui(ui, |ui| {
+                    changed |= ui
+                        .selectable_value(
+                            &mut app.state.settings.remote_components,
+                            String::new(),
+                            "GitHub (automatic)",
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut app.state.settings.remote_components,
+                            "npm".to_string(),
+                            "npm (deno/bun)",
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut app.state.settings.remote_components,
+                            "none".to_string(),
+                            "Off (bundled yt-dlp)",
+                        )
+                        .changed();
+                });
+        });
         ui.add_space(4.0);
         ui.label(
             RichText::new(
-                "Per yt-dlp's docs: --js-runtimes RUNTIME[:PATH] (deno, node, quickjs, bun) and \
-                 --cookies-from-browser BROWSER. Detected items are applied automatically; \
-                 browser cookies are enabled when a 403/sign-in failure asks for the fix.",
+                "Per the yt-dlp EJS wiki: --js-runtimes RUNTIME[:PATH], --no-js-runtimes, \
+                 --remote-components ejs:github (EJS solver scripts) and \
+                 --cookies-from-browser BROWSER. Deno 2.3+ is recommended; bun is deprecated \
+                 and capped at 1.3.14. Detected runtimes are applied to downloads and format \
+                 extraction; browser cookies are enabled when a 403/sign-in failure asks for the fix.",
             )
             .size(11.0)
             .color(theme::text_muted(dark)),

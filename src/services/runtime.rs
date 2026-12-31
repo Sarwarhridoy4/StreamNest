@@ -1,15 +1,17 @@
 //! Automatic environment setup for yt-dlp.
 //!
-//! The flags and runtime names below follow the official yt-dlp documentation:
+//! The flags and runtime names below follow the official yt-dlp documentation and EJS wiki
+//! (https://github.com/yt-dlp/yt-dlp/wiki/EJS):
 //! * `--js-runtimes RUNTIME[:PATH]` is repeatable; supported runtimes in priority order are
 //!   `deno`, `node`, `quickjs`, `bun`, only `deno` is enabled by default, and
 //!   `--no-js-runtimes` must be passed before enabling a lower-priority runtime.
+//! * Deno 2.3.0+ (recommended, restricted permissions), node 22.0.0+, QuickJS 2023-12-9+
+//!   (any QuickJS-ng), bun 1.2.11–1.3.14 (**deprecated**, newer bun versions are unsupported).
+//! * The runtime must be on PATH (or next to `yt-dlp.exe` on Windows), otherwise a path is
+//!   required; the official standalone/zipimport binaries bundle `yt-dlp-ejs`, other installs
+//!   need `--remote-components ejs:github` (or `ejs:npm` with deno/bun).
 //! * `--cookies-from-browser` supports `brave, chrome, chromium, edge, firefox, opera, safari,
 //!   vivaldi, whale`.
-//! * The official standalone yt-dlp executable bundles `yt-dlp-ejs`, so no
-//!   `--remote-components` flag is needed; an installed JS runtime is what makes EJS usable.
-//! * Minimum runtime versions come from `yt_dlp/utils/_jsruntime.py`: deno 2.3.0,
-//!   node 22.0.0, quickjs 2023.12.9, bun 1.2.11.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,6 +26,9 @@ struct RuntimeSpec {
     name: &'static str,
     bins: &'static [&'static str],
     min: Version,
+    /// Last version yt-dlp accepts (bun is capped at 1.3.14 by the EJS wiki).
+    max: Option<Version>,
+    deprecated: bool,
 }
 
 /// In yt-dlp's priority order (highest first).
@@ -32,23 +37,34 @@ const RUNTIME_SPECS: [RuntimeSpec; 4] = [
         name: "deno",
         bins: &["deno", "deno.exe"],
         min: (2, 3, 0),
+        max: None,
+        deprecated: false,
     },
     RuntimeSpec {
         name: "node",
         bins: &["node", "node.exe"],
         min: (22, 0, 0),
+        max: None,
+        deprecated: false,
     },
     RuntimeSpec {
         name: "quickjs",
         bins: &["qjs", "qjs.exe"],
         min: (2023, 12, 9),
+        max: None,
+        deprecated: false,
     },
     RuntimeSpec {
         name: "bun",
         bins: &["bun", "bun.exe"],
         min: (1, 2, 11),
+        max: Some((1, 3, 14)),
+        deprecated: true,
     },
 ];
+
+pub const RUNTIME_NAMES: [&str; 4] = ["deno", "node", "quickjs", "bun"];
+pub const MIN_DENO_VERSION: Version = (2, 3, 0);
 
 /// Browsers accepted by `--cookies-from-browser`, with the locations used for detection.
 struct BrowserSpec {
@@ -78,10 +94,7 @@ const BROWSER_SPECS: [BrowserSpec; 9] = [
         ],
         unix_bins: &["/opt/google/chrome/chrome", "/usr/bin/google-chrome-stable"],
         mac_apps: &["/Applications/Google Chrome.app"],
-        win_paths: &[
-            "Google/Chrome/Application/chrome.exe",
-            "Google/Chrome/Application/chrome.exe",
-        ],
+        win_paths: &["Google/Chrome/Application/chrome.exe"],
     },
     BrowserSpec {
         key: "brave",
@@ -174,13 +187,15 @@ pub struct JsRuntime {
     pub path: PathBuf,
     pub version: String,
     pub supported: bool,
+    pub deprecated: bool,
+    pub unsupported_reason: Option<String>,
 }
 
 impl JsRuntime {
     /// Value for yt-dlp's `--js-runtimes RUNTIME[:PATH]`.
     ///
     /// yt-dlp splits on the first `:`, so Windows drive-letter paths cannot be used here;
-    /// on Windows the plain runtime name is passed and yt-dlp resolves it from PATH.
+    /// on Windows the plain runtime name is passed and yt-dlp resolves it from PATH/its folder.
     pub fn yt_dlp_value(&self) -> String {
         let path = self.path.to_string_lossy();
         if cfg!(windows) || path.contains(':') || path.is_empty() {
@@ -196,6 +211,10 @@ impl JsRuntime {
         } else {
             format!("{} {}", self.name, self.version)
         }
+    }
+
+    pub fn is_usable(&self) -> bool {
+        self.supported && !self.deprecated
     }
 }
 
@@ -235,19 +254,20 @@ impl Environment {
         env
     }
 
+    /// Highest-priority runtime yt-dlp can actually use.
     pub fn best_runtime(&self) -> Option<&JsRuntime> {
-        self.runtimes.iter().find(|runtime| runtime.supported)
+        self.runtimes.iter().find(|runtime| runtime.is_usable())
     }
 
     pub fn recommended_runtime_value(&self) -> Option<String> {
         self.best_runtime().map(JsRuntime::yt_dlp_value)
     }
 
-    /// One `--js-runtimes` value per supported runtime, highest priority first.
+    /// One `--js-runtimes` value per usable runtime, highest priority first.
     pub fn runtime_values(&self) -> Vec<String> {
         self.runtimes
             .iter()
-            .filter(|runtime| runtime.supported)
+            .filter(|runtime| runtime.is_usable())
             .map(JsRuntime::yt_dlp_value)
             .collect()
     }
@@ -289,7 +309,7 @@ fn runtime_candidates(spec: &RuntimeSpec) -> Vec<PathBuf> {
                 paths.push(home.join(dir).join(bin));
             }
         }
-        // nvm / fnm / volta installs keep node in versioned folders.
+        // nvm / fnm / volta / mise keep node in versioned folders.
         for root in [
             "nvm/versions/node",
             ".volta/tools/image/node",
@@ -330,24 +350,52 @@ fn detect_runtime(spec: &RuntimeSpec) -> Option<JsRuntime> {
         if !path.is_file() || !seen.insert(path.clone()) {
             continue;
         }
-        let output = probe_runtime(spec.name, &path);
-        let version = output
-            .as_deref()
-            .and_then(extract_version)
-            .unwrap_or_default();
-        if output.is_none() {
+        let Some(output) = probe_runtime(spec.name, &path) else {
             continue;
-        }
-        let supported = version_tuple(&version)
-            .map(|version| version >= spec.min)
-            .unwrap_or(true);
+        };
+        let version = extract_version(&output).unwrap_or_default();
+        let is_ng = spec.name == "quickjs" && output.contains("QuickJS-ng");
+        let tuple = version_tuple(&version);
+        let (supported, reason) = if spec.deprecated {
+            (
+                false,
+                Some(format!("yt-dlp deprecates {}; use Deno instead", spec.name)),
+            )
+        } else if is_ng {
+            (
+                tuple.map(|version| version > (0, 0, 0)).unwrap_or(true),
+                None,
+            )
+        } else {
+            match tuple {
+                Some(version) if version < spec.min => (
+                    false,
+                    Some(format!(
+                        "{} needs {} or newer",
+                        spec.name,
+                        format_version(spec.min)
+                    )),
+                ),
+                Some(version) if spec.max.map(|maximum| version > maximum).unwrap_or(false) => (
+                    false,
+                    Some(format!(
+                        "{} is newer than yt-dlp's last supported version ({})",
+                        spec.name,
+                        format_version(spec.max.unwrap_or((0, 0, 0)))
+                    )),
+                ),
+                _ => (true, None),
+            }
+        };
         let runtime = JsRuntime {
             name: spec.name.to_string(),
             path,
             version,
             supported,
+            deprecated: spec.deprecated,
+            unsupported_reason: reason,
         };
-        if supported {
+        if runtime.is_usable() {
             return Some(runtime);
         }
         if fallback.is_none() {
@@ -355,6 +403,10 @@ fn detect_runtime(spec: &RuntimeSpec) -> Option<JsRuntime> {
         }
     }
     fallback
+}
+
+fn format_version(version: Version) -> String {
+    format!("{}.{}.{}", version.0, version.1, version.2)
 }
 
 fn probe_runtime(name: &str, path: &Path) -> Option<String> {
@@ -382,7 +434,7 @@ fn probe_runtime(name: &str, path: &Path) -> Option<String> {
     }
 }
 
-/// Pulls the first dotted numeric token out of a `--version` line.
+/// Pulls the first dotted/dashed numeric token out of a `--version` line.
 fn extract_version(line: &str) -> Option<String> {
     line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
         .map(|token| token.trim_start_matches('v'))
@@ -474,18 +526,53 @@ pub fn split_runtime_values(value: &str) -> Vec<String> {
     values
 }
 
-/// Effective runtime values: explicit settings win, otherwise use what was detected.
+/// Effective runtime values: explicit settings plus everything detected and usable.
+///
+/// yt-dlp picks the highest-priority available runtime itself, so appending detected values
+/// makes a stale custom value (e.g. `node` when node is not installed) harmless.
 pub fn js_runtime_values(settings: &Settings, environment: &Environment) -> Vec<String> {
-    let values = split_runtime_values(&settings.js_runtimes);
-    if values.is_empty() {
-        environment.runtime_values()
-    } else {
-        values
+    let mut values = split_runtime_values(&settings.js_runtimes);
+    for detected in environment.runtime_values() {
+        if !values.contains(&detected) {
+            values.push(detected);
+        }
+    }
+    values
+}
+
+/// Whether a custom `--js-runtimes` value points at something that can actually run.
+pub fn is_runtime_value_usable(value: &str) -> bool {
+    let (name, path) = value.split_once(':').unwrap_or((value, ""));
+    if !RUNTIME_NAMES.contains(&name.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    if !path.is_empty() {
+        return Path::new(path).is_file();
+    }
+    platform::which(name).is_some() || platform::which(&format!("{name}.exe")).is_some()
+}
+
+/// yt-dlp 2025.11.12 introduced external JS runtimes; older builds reject the EJS flags.
+pub fn supports_ejs_flags(version: &str) -> bool {
+    let Ok(date) = chrono::NaiveDate::parse_from_str(version.trim(), "%Y.%m.%d") else {
+        // Unknown/nightly tags are assumed current; an empty version is still being detected.
+        return !version.trim().is_empty();
+    };
+    date >= chrono::NaiveDate::from_ymd_opt(2025, 11, 12).unwrap_or(date)
+}
+
+/// `--remote-components` flags from the EJS wiki. Official yt-dlp binaries bundle the scripts,
+/// so this only matters for PyPI/distro builds, where `ejs:github` is the documented fix.
+pub fn remote_component_args(value: &str) -> Vec<String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "none" | "off" => vec!["--no-remote-components".to_string()],
+        "npm" | "ejs:npm" => vec!["--remote-components".to_string(), "ejs:npm".to_string()],
+        _ => vec!["--remote-components".to_string(), "ejs:github".to_string()],
     }
 }
 
 /// Flags shared by metadata extraction, where `DownloadRequest` is not available.
-/// Mirrors the official `--js-runtimes` / `--no-js-runtimes` semantics.
+/// Mirrors the official `--js-runtimes` / `--no-js-runtimes` / `--remote-components` semantics.
 pub fn extractor_args(settings: &Settings, environment: &Environment) -> Vec<String> {
     let mut args = Vec::new();
     let runtimes = js_runtime_values(settings, environment);
@@ -496,6 +583,7 @@ pub fn extractor_args(settings: &Settings, environment: &Environment) -> Vec<Str
             args.push(runtime);
         }
     }
+    args.extend(remote_component_args(&settings.remote_components));
     if !settings.cookies_from_browser.trim().is_empty() {
         args.push("--cookies-from-browser".to_string());
         args.push(settings.cookies_from_browser.trim().to_string());
@@ -526,7 +614,7 @@ pub fn managed_deno() -> PathBuf {
     YtDlp::managed_dir().join(if cfg!(windows) { "deno.exe" } else { "deno" })
 }
 
-/// Official Deno release zip for this platform.
+/// Official Deno release zip for this platform (`deno`, never `denort`, per the EJS wiki).
 pub fn deno_download_url() -> Option<&'static str> {
     let target = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
@@ -619,17 +707,21 @@ fn validate_deno(path: &Path) -> Result<String, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|err| format!("Deno is not runnable: {err}"))?;
-    let version = String::from_utf8_lossy(&output.stdout)
+    let banner = String::from_utf8_lossy(&output.stdout)
         .lines()
         .next()
         .unwrap_or("")
         .trim()
         .to_string();
-    if version.is_empty() {
-        Err("installed Deno did not report a version".to_string())
-    } else {
-        Ok(version)
+    let version = extract_version(&banner)
+        .ok_or_else(|| format!("installed Deno did not report a version ({banner})"))?;
+    if version_tuple(&version).unwrap_or((0, 0, 0)) < MIN_DENO_VERSION {
+        return Err(format!(
+            "Deno {version} is older than the {} required by yt-dlp",
+            format_version(MIN_DENO_VERSION)
+        ));
     }
+    Ok(banner)
 }
 
 fn extract_zip(archive: &Path, dir: &Path) -> Result<(), String> {
@@ -716,7 +808,7 @@ pub fn auto_setup() -> SetupReport {
         match install_deno() {
             Ok(version) => {
                 report.actions.push(format!(
-                    "Installed {version} for yt-dlp's JavaScript runtime (yt-dlp-ejs)."
+                    "Installed {version} (yt-dlp's recommended JS runtime); deprecated/unsupported runtimes are ignored."
                 ));
                 environment = Environment::detect();
             }
@@ -730,6 +822,10 @@ pub fn auto_setup() -> SetupReport {
             .actions
             .push(format!("JavaScript runtime ready: {}", runtime.display()));
     }
+    report.actions.push(
+        "EJS solver scripts enabled with --remote-components ejs:github (official EJS wiki)."
+            .to_string(),
+    );
     if environment.browsers.is_empty() {
         report
             .errors
@@ -750,6 +846,17 @@ fn install_ytdlp(report: &mut SetupReport) {
 mod tests {
     use super::*;
 
+    fn runtime(name: &str, version: &str, supported: bool) -> JsRuntime {
+        JsRuntime {
+            name: name.to_string(),
+            path: PathBuf::from(format!("/bin/{name}")),
+            version: version.to_string(),
+            supported,
+            deprecated: name == "bun",
+            unsupported_reason: None,
+        }
+    }
+
     #[test]
     fn parses_version_strings_from_runtime_banners() {
         assert_eq!(extract_version("deno 2.9.10").as_deref(), Some("2.9.10"));
@@ -762,27 +869,36 @@ mod tests {
     }
 
     #[test]
-    fn minimum_versions_match_yt_dlp() {
+    fn minimum_and_maximum_versions_match_the_ejs_wiki() {
         assert!(version_tuple("2.3.0").unwrap() >= RUNTIME_SPECS[0].min);
         assert!(version_tuple("2.2.9").unwrap() < RUNTIME_SPECS[0].min);
         assert!(version_tuple("v22.0.0").unwrap() >= RUNTIME_SPECS[1].min);
         assert!(version_tuple("20.1.0").unwrap() < RUNTIME_SPECS[1].min);
+        assert_eq!(RUNTIME_SPECS[3].max, Some((1, 3, 14)));
+        assert!(RUNTIME_SPECS[3].deprecated);
+        assert!(version_tuple("1.4.2").unwrap() > RUNTIME_SPECS[3].max.unwrap());
         assert_eq!(version_tuple("unknown"), None);
     }
 
     #[test]
-    fn runtime_values_follow_yt_dlp_syntax() {
-        let runtime = JsRuntime {
-            name: "deno".to_string(),
-            path: PathBuf::from("/home/me/.deno/bin/deno"),
-            version: "2.9.10".to_string(),
-            supported: true,
+    fn newer_bun_and_deprecated_runtimes_are_not_usable() {
+        let environment = Environment {
+            runtimes: vec![
+                runtime("bun", "1.4.2", false),
+                runtime("node", "20.0.0", false),
+            ],
+            browsers: Vec::new(),
         };
-        assert_eq!(
-            runtime.yt_dlp_value(),
-            "deno:/home/me/.deno/bin/deno".to_string()
-        );
-        assert_eq!(runtime.display(), "deno 2.9.10");
+        assert!(environment.best_runtime().is_none());
+        assert!(environment.runtime_values().is_empty());
+    }
+
+    #[test]
+    fn runtime_values_follow_yt_dlp_syntax() {
+        let item = runtime("deno", "2.9.10", true);
+        assert_eq!(item.yt_dlp_value(), "deno:/bin/deno".to_string());
+        assert_eq!(item.display(), "deno 2.9.10");
+        assert!(item.is_usable());
     }
 
     #[test]
@@ -795,14 +911,62 @@ mod tests {
     }
 
     #[test]
+    fn detected_runtimes_are_added_even_with_a_stale_custom_value() {
+        let environment = Environment {
+            runtimes: vec![runtime("deno", "2.9.10", true)],
+            browsers: Vec::new(),
+        };
+        let settings = Settings {
+            js_runtimes: "node".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            js_runtime_values(&settings, &environment),
+            vec!["node", "deno:/bin/deno"]
+        );
+    }
+
+    #[test]
+    fn ejs_flags_require_a_recent_yt_dlp() {
+        assert!(!supports_ejs_flags(""));
+        assert!(!supports_ejs_flags("2024.08.06"));
+        assert!(supports_ejs_flags("2025.11.12"));
+        assert!(supports_ejs_flags("2026.12.12"));
+        assert!(supports_ejs_flags("nightly"));
+    }
+
+    #[test]
+    fn remote_component_args_follow_the_ejs_wiki() {
+        assert_eq!(
+            remote_component_args(""),
+            vec!["--remote-components", "ejs:github"]
+        );
+        assert_eq!(
+            remote_component_args("auto"),
+            vec!["--remote-components", "ejs:github"]
+        );
+        assert_eq!(
+            remote_component_args("npm"),
+            vec!["--remote-components", "ejs:npm"]
+        );
+        assert_eq!(
+            remote_component_args("none"),
+            vec!["--no-remote-components"]
+        );
+    }
+
+    #[test]
+    fn custom_runtime_values_must_resolve() {
+        assert!(!is_runtime_value_usable("streamnest-fake-runtime"));
+        assert!(!is_runtime_value_usable("node:/definitely/missing/node"));
+        #[cfg(unix)]
+        assert!(is_runtime_value_usable("deno:/bin/sh"));
+    }
+
+    #[test]
     fn extractor_args_follow_the_official_flag_order() {
         let environment = Environment {
-            runtimes: vec![JsRuntime {
-                name: "deno".to_string(),
-                path: PathBuf::from("/bin/deno"),
-                version: "2.9.10".to_string(),
-                supported: true,
-            }],
+            runtimes: vec![runtime("deno", "2.9.10", true)],
             browsers: Vec::new(),
         };
         let mut settings = Settings::default();
@@ -810,12 +974,17 @@ mod tests {
         assert_eq!(args[0], "--no-js-runtimes");
         assert_eq!(args[1], "--js-runtimes");
         assert_eq!(args[2], "deno:/bin/deno");
+        assert!(args.contains(&"--remote-components".to_string()));
+        assert!(args.contains(&"ejs:github".to_string()));
 
         settings.js_runtimes = "node".to_string();
         settings.cookies_from_browser = "firefox".to_string();
+        settings.remote_components = "none".to_string();
         let args = extractor_args(&settings, &environment);
         assert_eq!(args[0], "--no-js-runtimes");
-        assert_eq!(args[2], "node");
+        assert!(args.contains(&"node".to_string()));
+        assert!(args.contains(&"deno:/bin/deno".to_string()));
+        assert!(args.contains(&"--no-remote-components".to_string()));
         assert!(args.contains(&"--cookies-from-browser".to_string()));
         assert!(args.contains(&"firefox".to_string()));
     }
@@ -836,6 +1005,7 @@ mod tests {
                 url.starts_with("https://github.com/denoland/deno/releases/latest/download/deno-")
             );
             assert!(url.ends_with(".zip"));
+            assert!(!url.contains("denort"));
         }
     }
 }

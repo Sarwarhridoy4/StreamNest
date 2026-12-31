@@ -114,6 +114,7 @@ pub struct DownloadRequest {
     pub add_metadata: bool,
     pub playlist_random: bool,
     pub js_runtimes: Option<String>,
+    pub remote_components: Option<String>,
     pub user_agent: Option<String>,
     pub referer: Option<String>,
     pub socket_timeout: Option<f64>,
@@ -162,6 +163,7 @@ impl Default for DownloadRequest {
             add_metadata: false,
             playlist_random: false,
             js_runtimes: None,
+            remote_components: None,
             user_agent: None,
             referer: None,
             socket_timeout: None,
@@ -312,6 +314,10 @@ impl DownloadRequest {
             for value in runtimes {
                 push_value(&mut args, "--js-runtimes", &value);
             }
+        }
+        // The EJS wiki: non-bundled yt-dlp installs need --remote-components ejs:github.
+        for arg in runtime::remote_component_args(self.remote_components.as_deref().unwrap_or("")) {
+            args.push(arg);
         }
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));
@@ -872,6 +878,18 @@ mod tests {
         assert!(has_pair(&args, "--js-runtimes", "deno:/bin/deno"));
         assert!(has_pair(&args, "--js-runtimes", "node"));
         assert!(args.iter().filter(|arg| *arg == "--js-runtimes").count() == 2);
+    }
+
+    #[test]
+    fn enables_documented_ejs_remote_components() {
+        let args = base_request(DownloadMode::Video).build_args(None);
+        assert!(has_pair(&args, "--remote-components", "ejs:github"));
+
+        let mut request = base_request(DownloadMode::Video);
+        request.remote_components = Some("none".to_string());
+        let args = request.build_args(None);
+        assert!(args.contains(&"--no-remote-components".to_string()));
+        assert!(!args.contains(&"--remote-components".to_string()));
     }
 
     #[test]

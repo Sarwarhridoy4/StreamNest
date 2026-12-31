@@ -13,7 +13,7 @@ use crate::services::ffmpeg::{self, FfmpegInfo, InstallStep};
 use crate::services::format_extractor::{
     FormatExtractor, MediaInfo, PlaylistEntry, PlaylistInfo, QualityOption,
 };
-use crate::services::runtime::{Environment, SetupReport};
+use crate::services::runtime::{self, Environment, SetupReport};
 use crate::services::thumbnail::ThumbnailData;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{AppState, DownloadContext, HistoryEntry, ThemeMode};
@@ -373,6 +373,10 @@ impl StreamNestApp {
 
         let (downloader, download_rx) = DownloaderService::new(ytdlp.clone(), ffmpeg_dir);
 
+        // Fast synchronous detection so downloads/extension links have runtime and EJS flags
+        // from the very first frame; the slower install/update runs in start_auto_setup().
+        let environment = runtime::Environment::detect();
+
         let mut app = Self {
             state,
             view: ViewState::new(),
@@ -413,7 +417,7 @@ impl StreamNestApp {
             splash_done: false,
             logo,
             thumbnail: ThumbnailPreview::new(),
-            environment: Environment::default(),
+            environment,
             setup: SetupState::default(),
         };
 
@@ -431,6 +435,7 @@ impl StreamNestApp {
                 }
             });
         }
+        app.refresh_extractor_options();
         app.start_auto_setup();
         app
     }
