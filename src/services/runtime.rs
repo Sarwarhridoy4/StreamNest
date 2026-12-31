@@ -14,7 +14,9 @@
 //!   `brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale` and the Linux
 //!   keyrings `basictext, gnomekeyring, kwallet, kwallet5, kwallet6`. Chromium cookies on GNOME
 //!   need the Python `secretstorage` module (bundled in official standalone builds); StreamNest
-//!   installs it with `python3 -m pip` when a PyPI/distro build needs it, and otherwise uses the
+//!   installs it system-wide (`apt-get install python3-secretstorage` or pip
+//!   `--break-system-packages`, asking for the sudo password when needed) when a PyPI/distro
+//!   build needs it, and otherwise uses the
 //!   documented `+basictext` keyring or `--no-cookies-from-browser` / `--no-cookies` fallback.
 
 use std::path::{Path, PathBuf};
@@ -270,6 +272,8 @@ pub fn is_cookie_failure(text: &str) -> bool {
         "cookies-from-browser",
         "cookies from browser",
         "could not find cookies",
+        // yt-dlp: `ERROR: could not find chrome cookies database in "..."`
+        "cookies database",
         "no key found",
     ]
     .iter()
@@ -336,8 +340,62 @@ fn python_program() -> Option<PathBuf> {
         .find_map(|name| platform::which(name))
 }
 
+/// Pulls the interpreter out of a Python entry-point script's shebang.
+fn interpreter_from_shebang(head: &[u8]) -> Option<PathBuf> {
+    let first = String::from_utf8_lossy(head)
+        .lines()
+        .next()?
+        .trim()
+        .to_string();
+    let shebang = first.strip_prefix("#!")?;
+    let interpreter = shebang.split_whitespace().next()?;
+    if interpreter.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(interpreter))
+    }
+}
+
+/// The Python that actually runs `yt-dlp` (distro/PyPI builds are shebang scripts).
+/// `None` means a self-contained PyInstaller/zipimport binary, which bundles its dependencies.
+fn yt_dlp_python() -> Option<PathBuf> {
+    let located = YtDlp::locate();
+    let program = located.program()?;
+    let mut file = std::fs::File::open(program).ok()?;
+    let mut head = [0u8; 256];
+    let read = std::io::Read::read(&mut file, &mut head).ok()?;
+    let head = &head[..read];
+    if head.starts_with(b"\x7fELF") || head.starts_with(b"MZ") {
+        return None;
+    }
+    interpreter_from_shebang(head)
+}
+
+fn ytdlp_is_self_contained() -> bool {
+    let located = YtDlp::locate();
+    let Some(program) = located.program() else {
+        return false;
+    };
+    if program.starts_with(YtDlp::managed_dir()) {
+        return true;
+    }
+    match std::fs::File::open(program).and_then(|mut file| {
+        let mut head = [0u8; 4];
+        let read = std::io::Read::read(&mut file, &mut head)?;
+        Ok(head[..read].to_vec())
+    }) {
+        Ok(head) => head.starts_with(b"\x7fELF") || head.starts_with(b"MZ"),
+        Err(_) => false,
+    }
+}
+
+/// Verification must use the interpreter yt-dlp runs with, not just `python3` on PATH.
+fn secretstorage_python() -> Option<PathBuf> {
+    yt_dlp_python().or_else(python_program)
+}
+
 fn python_has_secretstorage() -> bool {
-    python_program()
+    secretstorage_python()
         .map(|python| {
             Command::new(python)
                 .args(["-c", "import secretstorage"])
@@ -352,13 +410,9 @@ fn python_has_secretstorage() -> bool {
 }
 
 /// Official standalone/PyInstaller builds bundle `secretstorage`; PyPI/distro builds need the
-/// Python module. This is cached because Quick setup renders every frame.
+/// Python module. Cached because Quick setup renders every frame; refreshed after installs.
 pub fn secretstorage_available() -> bool {
-    if YtDlp::locate()
-        .program()
-        .map(|path| path.starts_with(YtDlp::managed_dir()))
-        .unwrap_or(false)
-    {
+    if ytdlp_is_self_contained() {
         return true;
     }
     match SECRETSTORAGE_CACHE.load(Ordering::Relaxed) {
@@ -372,55 +426,197 @@ pub fn secretstorage_available() -> bool {
     }
 }
 
-/// Installs the documented Python dependency so Chromium cookies on GNOME can be decrypted.
-/// Uses `python3 -m pip install --user secretstorage`, with `--break-system-packages` for
-/// PEP 668 managed distributions.
-pub fn install_secretstorage() -> Result<String, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SecretstorageStrategy {
+    /// `apt-get install python3-secretstorage`: the OS-recommended, PEP 668-safe system install.
+    Apt,
+    /// `sudo python -m pip install --break-system-packages secretstorage` (system-wide).
+    SudoPip,
+    /// `--user --break-system-packages`: PEP 668 override without root.
+    UserPip,
+    /// System-wide pip when StreamNest already runs as root.
+    RootPip,
+}
+
+/// System-wide strategies first, so PEP 668 (`externally-managed-environment`) is handled by
+/// the OS package manager or `--break-system-packages` instead of a failing plain pip install.
+fn secretstorage_strategies(apt: bool, sudo: bool, root: bool) -> Vec<SecretstorageStrategy> {
+    let mut strategies = Vec::new();
+    if apt && (root || sudo) {
+        strategies.push(SecretstorageStrategy::Apt);
+    }
+    if root {
+        strategies.push(SecretstorageStrategy::RootPip);
+    } else if sudo {
+        strategies.push(SecretstorageStrategy::SudoPip);
+    }
+    strategies.push(SecretstorageStrategy::UserPip);
+    strategies
+}
+
+/// `sudo_flag` is `-n` for automatic setup and `-S` once the user supplied a password.
+fn strategy_command(
+    strategy: SecretstorageStrategy,
+    python: &Path,
+    sudo_flag: &str,
+    root: bool,
+) -> Vec<String> {
+    let py = python.to_string_lossy().to_string();
+    match strategy {
+        SecretstorageStrategy::Apt => {
+            let mut parts = Vec::new();
+            if !root {
+                parts.extend(["sudo".to_string(), sudo_flag.to_string()]);
+            }
+            parts.extend(
+                ["apt-get", "install", "-y", "python3-secretstorage"]
+                    .iter()
+                    .map(|part| (*part).to_string()),
+            );
+            parts
+        }
+        SecretstorageStrategy::SudoPip => vec![
+            "sudo".to_string(),
+            sudo_flag.to_string(),
+            py,
+            "-m".to_string(),
+            "pip".to_string(),
+            "install".to_string(),
+            "--break-system-packages".to_string(),
+            "secretstorage".to_string(),
+        ],
+        SecretstorageStrategy::RootPip => vec![
+            py,
+            "-m".to_string(),
+            "pip".to_string(),
+            "install".to_string(),
+            "--break-system-packages".to_string(),
+            "secretstorage".to_string(),
+        ],
+        SecretstorageStrategy::UserPip => vec![
+            py,
+            "-m".to_string(),
+            "pip".to_string(),
+            "install".to_string(),
+            "--user".to_string(),
+            "--break-system-packages".to_string(),
+            "secretstorage".to_string(),
+        ],
+    }
+}
+
+fn command_output(
+    parts: &[String],
+    password: Option<&str>,
+) -> Result<std::process::Output, String> {
+    use std::io::Write;
+    let Some((program, args)) = parts.split_first() else {
+        return Err("empty install command".to_string());
+    };
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if program == "sudo" && args.first().map(String::as_str) == Some("-S") {
+        command.stdin(Stdio::piped());
+        let mut child = command.spawn().map_err(|err| format!("{program}: {err}"))?;
+        if let (Some(stdin), Some(password)) = (child.stdin.as_mut(), password) {
+            let _ = stdin.write_all(format!("{password}\n").as_bytes());
+        }
+        drop(child.stdin.take());
+        child.wait_with_output().map_err(|err| err.to_string())
+    } else {
+        command
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|err| format!("{program}: {err}"))
+    }
+}
+
+fn run_secretstorage_command(parts: &[String], password: Option<&str>) -> Result<(), String> {
+    let output = command_output(parts, password)?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("install command failed")
+            .trim()
+            .to_string());
+    }
+    if python_has_secretstorage() {
+        Ok(())
+    } else {
+        Err("install finished but yt-dlp's Python still cannot import secretstorage".to_string())
+    }
+}
+
+/// True when a system-wide install needs an administrator password on Linux.
+pub fn secretstorage_needs_password() -> bool {
+    if !cfg!(target_os = "linux") || platform::is_root() || secretstorage_available() {
+        return false;
+    }
+    if secretstorage_python().is_none() || platform::which("sudo").is_none() {
+        return false;
+    }
+    match Command::new("sudo")
+        .args(["-n", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        Ok(status) => !status.success(),
+        Err(_) => true,
+    }
+}
+
+fn install_secretstorage_with(password: Option<&str>) -> Result<String, String> {
     if secretstorage_available() {
         return Ok(
             "secretstorage is already available (bundled in the official yt-dlp build)."
                 .to_string(),
         );
     }
-    let python = python_program()
+    let python = secretstorage_python()
         .ok_or_else(|| "Python 3 is not available to install secretstorage".to_string())?;
+    let root = platform::is_root();
+    let sudo = platform::which("sudo").is_some();
+    let strategies = secretstorage_strategies(platform::which("apt-get").is_some(), sudo, root);
+    let sudo_flag = if password.is_some() { "-S" } else { "-n" };
     let mut errors: Vec<String> = Vec::new();
-    for extra in [&["--user"][..], &["--user", "--break-system-packages"][..]] {
-        let mut args = vec!["-m", "pip", "install"];
-        args.extend_from_slice(extra);
-        args.push("secretstorage");
-        match Command::new(&python)
-            .args(&args)
-            .stdin(Stdio::null())
-            .output()
-        {
-            Ok(output) if output.status.success() => {
-                if python_has_secretstorage() {
-                    SECRETSTORAGE_CACHE.store(1, Ordering::Relaxed);
-                    return Ok(
-                        "Installed Python secretstorage so --cookies-from-browser can read the GNOME keyring."
-                            .to_string(),
-                    );
-                }
-                errors.push("pip finished but secretstorage still cannot be imported".to_string());
+    for strategy in strategies {
+        let parts = strategy_command(strategy, &python, sudo_flag, root);
+        match run_secretstorage_command(&parts, password) {
+            Ok(()) => {
+                SECRETSTORAGE_CACHE.store(1, Ordering::Relaxed);
+                return Ok(format!(
+                    "Installed Python secretstorage with `{}` so --cookies-from-browser can read the GNOME keyring.",
+                    parts.join(" ")
+                ));
             }
-            Ok(output) => errors.push(
-                String::from_utf8_lossy(&output.stderr)
-                    .lines()
-                    .rev()
-                    .find(|line| !line.trim().is_empty())
-                    .unwrap_or("pip install failed")
-                    .trim()
-                    .to_string(),
-            ),
-            Err(err) => errors.push(err.to_string()),
+            Err(error) => errors.push(format!("{}: {error}", parts.join(" "))),
         }
     }
     SECRETSTORAGE_CACHE.store(2, Ordering::Relaxed);
     Err(errors
         .into_iter()
         .find(|message| !message.is_empty())
-        .unwrap_or_else(|| "pip install secretstorage failed".to_string()))
+        .unwrap_or_else(|| "no supported secretstorage install strategy worked".to_string()))
+}
+
+/// Installs `secretstorage` for the Python that runs yt-dlp, system-wide where possible.
+/// PEP 668 distributions (Debian/Ubuntu) reject a plain `pip install`, so this tries
+/// `apt-get install python3-secretstorage`, then `pip --break-system-packages` (system-wide via
+/// passwordless sudo, or `--user` as a last resort), and verifies the import each time.
+pub fn install_secretstorage() -> Result<String, String> {
+    install_secretstorage_with(None)
+}
+
+/// Same install with the administrator password the user entered (uses `sudo -S`).
+pub fn install_secretstorage_with_password(password: &str) -> Result<String, String> {
+    install_secretstorage_with(Some(password))
 }
 
 /// Splits the official `BROWSER[+KEYRING][:PROFILE][::CONTAINER]` syntax.
@@ -910,6 +1106,8 @@ pub struct SetupReport {
     pub ytdlp_version: String,
     pub actions: Vec<String>,
     pub errors: Vec<String>,
+    /// A Linux system-wide secretstorage install needs the user's sudo password.
+    pub needs_password: bool,
 }
 
 /// StreamNest-managed Deno binary (installed into the same tools dir as yt-dlp).
@@ -1130,13 +1328,24 @@ pub fn auto_setup(cookie_spec: &str) -> SetupReport {
             .to_string(),
     );
     // The official standalone build bundles secretstorage; PyPI/distro builds need the Python
-    // module to read GNOME-keyring Chromium cookies ("python3 -m pip install secretstorage").
+    // module to read GNOME-keyring Chromium cookies. PEP 668 systems need a system-wide install.
     if cookies_need_secretstorage(cookie_spec) && !secretstorage_available() {
-        match install_secretstorage() {
-            Ok(message) => report.actions.push(message),
-            Err(error) => report.errors.push(format!(
-                "Could not install Python secretstorage: {error}. StreamNest will use the                  +basictext keyring or retry without browser cookies."
-            )),
+        if secretstorage_needs_password() {
+            report.needs_password = true;
+            report.errors.push(
+                "Installing Python secretstorage system-wide needs your administrator password. \
+                 A password dialog will appear; cancel to continue with the +basictext keyring or \
+                 without browser cookies."
+                    .to_string(),
+            );
+        } else {
+            match install_secretstorage() {
+                Ok(message) => report.actions.push(message),
+                Err(error) => report.errors.push(format!(
+                    "Could not install Python secretstorage: {error}. StreamNest will use the \
+                     +basictext keyring or retry without browser cookies."
+                )),
+            }
         }
     }
     let cookie = normalize_cookie_spec(
@@ -1338,6 +1547,61 @@ mod tests {
     }
 
     #[test]
+    fn reads_ytdlp_shebang_interpreter() {
+        assert_eq!(
+            interpreter_from_shebang(b"#!/usr/bin/python3\n# EASY-INSTALL-ENTRY-SCRIPT"),
+            Some(PathBuf::from("/usr/bin/python3"))
+        );
+        assert_eq!(
+            interpreter_from_shebang(b"#!/usr/bin/env python3\n"),
+            Some(PathBuf::from("/usr/bin/env"))
+        );
+        assert_eq!(interpreter_from_shebang(b"not a script"), None);
+    }
+
+    #[test]
+    fn system_install_strategies_come_first() {
+        assert_eq!(
+            secretstorage_strategies(true, true, false),
+            vec![
+                SecretstorageStrategy::Apt,
+                SecretstorageStrategy::SudoPip,
+                SecretstorageStrategy::UserPip,
+            ]
+        );
+        assert_eq!(
+            secretstorage_strategies(true, true, true),
+            vec![
+                SecretstorageStrategy::Apt,
+                SecretstorageStrategy::RootPip,
+                SecretstorageStrategy::UserPip,
+            ]
+        );
+        assert_eq!(
+            secretstorage_strategies(false, false, false),
+            vec![SecretstorageStrategy::UserPip]
+        );
+    }
+
+    #[test]
+    fn install_commands_are_pep668_safe() {
+        let python = Path::new("/usr/bin/python3");
+        let apt = strategy_command(SecretstorageStrategy::Apt, python, "-S", false);
+        assert_eq!(apt[0], "sudo");
+        assert_eq!(apt[1], "-S");
+        assert!(apt.contains(&"python3-secretstorage".to_string()));
+        let pip = strategy_command(SecretstorageStrategy::SudoPip, python, "-S", false);
+        assert_eq!(pip[0], "sudo");
+        assert_eq!(pip[1], "-S");
+        assert_eq!(pip[2], "/usr/bin/python3");
+        assert!(pip.contains(&"--break-system-packages".to_string()));
+        let user = strategy_command(SecretstorageStrategy::UserPip, python, "-n", false);
+        assert_eq!(user[0], "/usr/bin/python3");
+        assert!(user.contains(&"--user".to_string()));
+        assert!(user.contains(&"--break-system-packages".to_string()));
+    }
+
+    #[test]
     fn detects_cookie_failures_from_yt_dlp_output() {
         assert!(is_cookie_failure(
             "ERROR: secretstorage not available as the `secretstorage` module is not installed"
@@ -1346,6 +1610,9 @@ mod tests {
             "WARNING: failed to decrypt cookie (AES-CBC) because UTF-8 decoding failed"
         ));
         assert!(is_cookie_failure("ERROR: failed to load cookies"));
+        assert!(is_cookie_failure(
+            r#"ERROR: could not find chrome cookies database in "/home/user/.config/google-chrome""#
+        ));
         assert!(!is_cookie_failure("ERROR: HTTP Error 403: Forbidden"));
     }
 

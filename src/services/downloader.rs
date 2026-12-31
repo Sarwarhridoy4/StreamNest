@@ -728,11 +728,46 @@ fn execute_job(shared: &Arc<Shared>, job: &Job, context: DownloadContext) -> Res
     }
 
     let ffmpeg_dir = shared.ffmpeg_dir.lock().ok().and_then(|slot| slot.clone());
-    let args = job.request.build_args(ffmpeg_dir.as_deref());
+    let mut args = job.request.build_args(ffmpeg_dir.as_deref());
+    match run_ytdlp(shared, &ytdlp, &args, context, &tx) {
+        Ok(()) => Ok(()),
+        Err(message) if runtime::is_cookie_failure(&message) => {
+            // yt-dlp sets exit code 1 for a non-fatal keyring ERROR even when the media was
+            // downloaded. Retry once with the documented --no-* cookie overrides appended last.
+            let _ = tx.send(DownloadEvent::Log(
+                "COOKIES: keyring failed; retrying without browser cookies (--no-cookies-from-browser / --no-cookies)."
+                    .to_string(),
+            ));
+            args = cookie_retry_args(&args, &job.request.url);
+            run_ytdlp(shared, &ytdlp, &args, context, &tx)
+        }
+        Err(message) => Err(message),
+    }
+}
 
+/// Official `--no-*` overrides appended last (before the URL) for a cookie-failure retry.
+fn cookie_retry_args(args: &[String], url: &str) -> Vec<String> {
+    let mut retry = args.to_vec();
+    if retry.last().map(String::as_str) == Some(url) {
+        retry.pop();
+    }
+    retry.push("--no-cookies-from-browser".to_string());
+    retry.push("--no-cookies".to_string());
+    retry.push(url.to_string());
+    retry
+}
+
+/// One yt-dlp invocation: streams stdout/stderr to the UI and returns the real failure reason.
+fn run_ytdlp(
+    shared: &Arc<Shared>,
+    ytdlp: &YtDlp,
+    args: &[String],
+    context: DownloadContext,
+    tx: &Sender<DownloadEvent>,
+) -> Result<(), String> {
     let mut command = ytdlp.command();
     command
-        .args(&args)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -894,6 +929,26 @@ mod tests {
         assert!(has_pair(&args, "--cookies", "/tmp/cookies.txt"));
         assert!(args.contains(&"--embed-metadata".to_string()));
         assert!(!args.contains(&"--no-cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn cookie_retry_appends_official_overrides_before_the_url() {
+        let args = base_request(DownloadMode::Video).build_args(None);
+        let url = "https://example.com/video";
+        let retry = cookie_retry_args(&args, url);
+        let url_pos = retry.iter().rposition(|arg| arg == url).expect("url last");
+        assert!(retry[..url_pos].contains(&"--no-cookies-from-browser".to_string()));
+        assert!(retry[..url_pos].contains(&"--no-cookies".to_string()));
+        assert!(!retry[url_pos..].contains(&"--no-cookies-from-browser".to_string()));
+        assert_eq!(retry.iter().filter(|arg| *arg == url).count(), 1);
+        // Original --cookies-from-browser (if any) stays earlier so the --no-* flag wins.
+        let overrides = retry
+            .iter()
+            .position(|arg| arg == "--no-cookies-from-browser")
+            .unwrap();
+        if let Some(original) = retry.iter().position(|arg| arg == "--cookies-from-browser") {
+            assert!(original < overrides);
+        }
     }
 
     #[test]

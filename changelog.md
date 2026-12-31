@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.3] - 2026-12-31
+
+### Fixed — PEP 668 system install and non-fatal keyring exit codes
+- `python3 -m pip install secretstorage` fails on Debian/Ubuntu with
+  `error: externally-managed-environment` (PEP 668). The installer now tries a **system-wide**
+  install first: `apt-get install -y python3-secretstorage`, then
+  `python -m pip install --break-system-packages secretstorage` (via sudo or as root), with
+  `--user --break-system-packages` as a no-root fallback. Each attempt verifies
+  `import secretstorage` with the interpreter that actually runs yt-dlp.
+- When sudo needs a password, Quick setup / "Fix automatically" opens an **administrator
+  password dialog** (Linux), runs `sudo -S`, and only retries the download afterwards. Skipping
+  the dialog continues with the `+basictext` keyring or no browser cookies.
+- `secretstorage` availability is now checked against yt-dlp's own shebang interpreter (or a
+  self-contained PyInstaller/zipimport binary), instead of trusting `python3` on PATH — that
+  mismatch was why `chrome+gnomekeyring` was still selected on a Debian Python 3.14 system.
+- yt-dlp sets exit code 1 for a **non-fatal** `ERROR: secretstorage not available` even when the
+  media was already downloaded. Downloads now retry once with `--no-cookies-from-browser` and
+  `--no-cookies` appended last (official override order), so a keyring error cannot mark a
+  completed download as failed. `could not find <browser> cookies database` is now recognized as
+  a cookie failure too (found by testing with the real yt-dlp), so a stale browser choice is
+  retried without cookies instead of failing the job.
+
+### Tests
+- 4 new unit tests: yt-dlp shebang interpreter detection, system-install strategy ordering,
+  PEP 668-safe install commands, and cookie-retry override ordering (90 tests total).
+- Functional verification before release: a **real video download** with yt-dlp 2026.12.12
+  through StreamNest's downloader (a local 36 KB H.264/AAC MP4 served over HTTP, since streaming
+  sites are unreachable from the CI sandbox): the MP4 was written, progress events and yt-dlp
+  output streamed, a real fatal cookie-load error was recovered by the `--no-*` retry, and real
+  `--dump-single-json` metadata extraction worked. Plus 33 end-to-end checks with an offline
+  yt-dlp stand-in —
+  real download pipeline (file created, progress events, completion), keyring-error retry, real
+  stderr error propagation, metadata/quality extraction, cookie-free `--dump-single-json` retry,
+  shared helpers, and the Linux sudo-password install flow (wrong vs correct password, apt
+  package, GNOME-keyring cookies enabled afterwards).
+
 ## [3.4.2] - 2026-12-31
 
 ### Fixed — browser cookie keyring failures (format extraction and downloads)

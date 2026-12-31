@@ -73,6 +73,7 @@ pub enum AppEvent {
     YtdlpVersion(Option<String>),
     YtdlpUpdated(Result<String, String>),
     AutoSetup(SetupReport),
+    SecretstorageInstalled(Result<String, String>),
     Extension(bridge::ExtensionRequest),
 }
 
@@ -265,6 +266,8 @@ pub struct ViewState {
     pub log_window: Option<LogKind>,
     pub ffmpeg_confirm: Option<Vec<InstallStep>>,
     pub ffmpeg_password: Option<String>,
+    /// Password for a Linux system-wide secretstorage install (`sudo -S`).
+    pub sudo_password: Option<String>,
     pub password_error: Option<String>,
     pub folder_picker: Option<FolderPicker>,
 }
@@ -280,6 +283,7 @@ impl ViewState {
             log_window: None,
             ffmpeg_confirm: None,
             ffmpeg_password: None,
+            sudo_password: None,
             password_error: None,
             folder_picker: None,
         }
@@ -568,6 +572,9 @@ impl StreamNestApp {
                     self.save_settings();
                 }
                 AppEvent::AutoSetup(report) => self.handle_auto_setup(report),
+                AppEvent::SecretstorageInstalled(result) => {
+                    self.handle_secretstorage_installed(result)
+                }
                 AppEvent::Extension(request) => self.handle_extension_request(request),
             }
             ctx.request_repaint();

@@ -14,6 +14,7 @@ pub fn draw(app: &mut StreamNestApp, ctx: &egui::Context) {
     log_window(app, ctx);
     ffmpeg_confirm(app, ctx);
     ffmpeg_password(app, ctx);
+    sudo_password(app, ctx);
     folder_picker(app, ctx);
 }
 
@@ -366,6 +367,70 @@ fn ffmpeg_password(app: &mut StreamNestApp, ctx: &egui::Context) {
     }
     if submit {
         app.submit_ffmpeg_password();
+    }
+}
+
+/// Linux system install of Python secretstorage: ask for the sudo password before running apt/pip.
+fn sudo_password(app: &mut StreamNestApp, ctx: &egui::Context) {
+    if app.view.sudo_password.is_none() {
+        return;
+    }
+
+    let mut cancel = false;
+    let mut submit = false;
+
+    window("Administrator password required")
+        .default_width(480.0)
+        .show(ctx, |ui| {
+            ui.label(
+                "StreamNest needs to install Python's secretstorage module system-wide so                  yt-dlp can read Chromium cookies from the GNOME keyring.",
+            );
+            ui.add_space(6.0);
+            ui.label(RichText::new("Commands that may run:").size(11.5).strong());
+            ui.label(
+                RichText::new("sudo apt-get install -y python3-secretstorage")
+                    .monospace()
+                    .size(11.0),
+            );
+            ui.label(
+                RichText::new("sudo python3 -m pip install --break-system-packages secretstorage")
+                    .monospace()
+                    .size(11.0),
+            );
+            ui.add_space(8.0);
+            ui.label("Enter your password to run privileged install commands.");
+            if let Some(password) = app.view.sudo_password.as_mut() {
+                ui.add(
+                    egui::TextEdit::singleline(password)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+            if let Some(error) = app.view.password_error.clone() {
+                ui.label(RichText::new(error).size(11.0).color(theme::ERROR));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui::secondary_button(ui, "Skip (use basictext)", true) {
+                    cancel = true;
+                }
+                if ui::primary_button(ui, "Install system-wide", true) {
+                    submit = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Skipping still works: yt-dlp uses the +basictext keyring or no browser cookies.")
+                    .size(11.0)
+                    .color(theme::text_muted(ui.visuals().dark_mode)),
+            );
+        });
+
+    if cancel {
+        app.cancel_sudo_password();
+    }
+    if submit {
+        app.submit_sudo_password();
     }
 }
 
