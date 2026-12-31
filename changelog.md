@@ -20,12 +20,19 @@ All notable changes to this project are documented in this file.
 - yt-dlp sets exit code 1 for a **non-fatal** `ERROR: secretstorage not available` even when the
   media was already downloaded. Downloads now retry once with `--no-cookies-from-browser` and
   `--no-cookies` appended last (official override order), so a keyring error cannot mark a
-  completed download as failed.
+  completed download as failed. `could not find <browser> cookies database` is now recognized as
+  a cookie failure too (found by testing with the real yt-dlp), so a stale browser choice is
+  retried without cookies instead of failing the job.
 
 ### Tests
 - 4 new unit tests: yt-dlp shebang interpreter detection, system-install strategy ordering,
   PEP 668-safe install commands, and cookie-retry override ordering (90 tests total).
-- Functional verification before release: 33 end-to-end checks with an offline yt-dlp stand-in —
+- Functional verification before release: a **real video download** with yt-dlp 2026.12.12
+  through StreamNest's downloader (a local 36 KB H.264/AAC MP4 served over HTTP, since streaming
+  sites are unreachable from the CI sandbox): the MP4 was written, progress events and yt-dlp
+  output streamed, a real fatal cookie-load error was recovered by the `--no-*` retry, and real
+  `--dump-single-json` metadata extraction worked. Plus 33 end-to-end checks with an offline
+  yt-dlp stand-in —
   real download pipeline (file created, progress events, completion), keyring-error retry, real
   stderr error propagation, metadata/quality extraction, cookie-free `--dump-single-json` retry,
   shared helpers, and the Linux sudo-password install flow (wrong vs correct password, apt

@@ -272,6 +272,8 @@ pub fn is_cookie_failure(text: &str) -> bool {
         "cookies-from-browser",
         "cookies from browser",
         "could not find cookies",
+        // yt-dlp: `ERROR: could not find chrome cookies database in "..."`
+        "cookies database",
         "no key found",
     ]
     .iter()
@@ -1608,6 +1610,9 @@ mod tests {
             "WARNING: failed to decrypt cookie (AES-CBC) because UTF-8 decoding failed"
         ));
         assert!(is_cookie_failure("ERROR: failed to load cookies"));
+        assert!(is_cookie_failure(
+            r#"ERROR: could not find chrome cookies database in "/home/user/.config/google-chrome""#
+        ));
         assert!(!is_cookie_failure("ERROR: HTTP Error 403: Forbidden"));
     }
 
