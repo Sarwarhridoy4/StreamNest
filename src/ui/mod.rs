@@ -99,6 +99,7 @@ pub fn thumbnail(
         rect,
         radius,
         egui::Stroke::new(1.0_f32, theme::divider(dark)),
+        egui::StrokeKind::Middle,
     );
 
     let mark = egui::Rect::from_center_size(rect.center(), egui::vec2(58.0, 38.0));

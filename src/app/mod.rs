@@ -685,7 +685,7 @@ impl StreamNestApp {
             return;
         }
 
-        egui::Area::new(egui::Id::new("streamnest-toasts"))
+        egui::Area::new(egui::Id::unique("streamnest-toasts"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -18.0))
             .show(ctx, |ui| {
                 for toast in &self.toasts {
