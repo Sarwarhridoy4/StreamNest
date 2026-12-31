@@ -1,6 +1,6 @@
 [package]
 name = "streamnest"
-version = "3.2.0"
+version = "3.3.0"
 edition = "2021"
 rust-version = "1.88"
 description = "StreamNest — cross-platform media downloader built with Rust, egui and yt-dlp"
@@ -18,7 +18,7 @@ serde_json = "1"
 fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
 dirs = "7"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [profile.release]
 opt-level = 3

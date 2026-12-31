@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.2.0
+- **Version:** 3.3.0
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -29,7 +29,8 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Settings | Encrypted persistence of all engine options, debounced writes |
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
-| UI | System/Dark/Light themes, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
+| UI | YouTube-inspired red/dark/light themes, rendered 16:9 thumbnail previews, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
+| Preview | Title, channel, platform and duration chips, duration badge, save/open thumbnail actions |
 
 ---
 
@@ -40,6 +41,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Rust 1.76+ (`cargo`) | Building the app |
 | [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) standalone binary | Download engine (found on `PATH`, downloaded by the app, or set `STREAMNEST_YTDLP`) |
 | [`ffmpeg`](https://ffmpeg.org/) | Merge/remux, MP3 extraction, subtitle/thumbnail embedding |
+| `curl` or `wget` | Fetching thumbnail previews (argv-only, no Rust HTTP/TLS stack) |
 
 Linux additionally needs the usual desktop build libraries for `winit`/`glutin`:
 
@@ -109,10 +111,14 @@ The app can also install FFmpeg for you from the welcome screen or the FFmpeg pa
 
 ### Single download
 
-1. Paste a media URL and press **Load Formats**.
+1. Paste a media URL and press **Load Formats** (or press Enter) to see the 16:9 thumbnail preview,
+   title, channel and duration.
 2. Pick **Video (MP4)** or **Audio (MP3)** and a quality.
 3. Choose a download folder (defaults to `~/Downloads`).
-4. Press **Download** — progress, speed and ETA stream in live.
+4. Press **Download video / Download audio** (or **Download**) — progress, speed and ETA stream in live.
+   **Load Formats** is optional: a valid URL downloads at the default quality immediately.
+5. **Save thumbnail** writes the original preview image to the download folder; **Open image** opens it
+   in your browser.
 
 ### Playlist download
 
@@ -125,7 +131,9 @@ Playlist items are queued and downloaded sequentially; pressing **Cancel** stops
 
 ### Themes
 
-The header button cycles **System → Dark → Light**. System mode uses the theme detected at launch.
+The header button cycles **System → Dark → Light**. Dark mode uses YouTube-like `#0f0f0f`
+backgrounds with a `#ff0033` accent; light mode mirrors it with white cards. System mode uses the
+theme detected at launch.
 
 ---
 
@@ -162,7 +170,8 @@ StreamNest/
 │   │   ├── downloader.rs       # yt-dlp argv builder, threaded runner, queue, cancel, progress parser
 │   │   ├── format_extractor.rs # Metadata/quality/playlist extraction
 │   │   ├── ffmpeg.rs           # Detection, version parsing, install plans, password validation
-│   │   └── ytdlp.rs            # yt-dlp discovery, version, self-update
+│   │   ├── ytdlp.rs            # yt-dlp discovery, version, self-update
+│   │   └── thumbnail.rs        # Thumbnail fetch, decode, resize, URL safety
 │   ├── state.rs                # AppState, Settings, HistoryEntry, themes
 │   ├── theme.rs                # Palette + egui visuals
 │   ├── platform.rs             # OS detection, PATH lookup, open folder/URL
@@ -186,9 +195,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The suite contains 41 unit tests. They cover URL validation, path handling, byte/speed/ETA formatting, playlist ranges, format selectors,
-quality option extraction, yt-dlp argument construction, progress-line parsing, FFmpeg version parsing,
-password validation and encrypted-store round-trips.
+The suite contains 53 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
+PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
+FFmpeg version parsing, password validation and encrypted-store round-trips.
 
 ---
 

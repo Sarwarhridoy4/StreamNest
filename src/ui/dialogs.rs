@@ -31,6 +31,18 @@ fn result_dialog(app: &mut StreamNestApp, ctx: &egui::Context) {
     let mut close = false;
 
     window(&title).default_width(460.0).show(ctx, |ui| {
+        let success = title.contains("Completed");
+        ui.label(
+            RichText::new(if success {
+                "DOWNLOAD COMPLETED"
+            } else {
+                "DOWNLOAD NOT COMPLETED"
+            })
+            .size(10.0)
+            .strong()
+            .color(theme::success_or_error(!success)),
+        );
+        ui.add_space(8.0);
         ui.label(RichText::new(message.clone()).size(12.5));
         ui.add_space(12.0);
         ui.horizontal(|ui| {

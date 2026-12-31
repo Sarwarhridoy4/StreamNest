@@ -53,12 +53,17 @@ Dependency rule: `ui → app → services → utils`. `services` never import `e
 | Metadata workers | `--dump-single-json` for formats/playlists → `AppEvent::Formats/Playlist` |
 | FFmpeg install worker | Runs plan steps sequentially → `AppEvent::FfmpegLog/FfmpegFinished` |
 | yt-dlp version worker | `yt-dlp --version` at startup → `AppEvent::YtdlpVersion` |
+| Thumbnail worker | `curl`/`wget` fetch + `image` decode → `AppEvent::Thumbnail` |
 
 Worker threads never touch `StreamNestApp`. The UI drains both channels at the top of every frame and
 requests a repaint while work is in flight:
 
 ```rust
-if self.state.is_downloading || self.playlist.loading || self.ffmpeg.running {
+if self.state.is_downloading
+    || self.playlist.loading
+    || self.ffmpeg.running
+    || self.thumbnail.loading
+{
     ctx.request_repaint_after(Duration::from_millis(100));
 }
 ```
@@ -123,8 +128,10 @@ yt-dlp is invoked with machine-readable templates (no locale-dependent parsing):
 ```
 AppState
 ├── runtime: url, mode, quality, save dirs, progress, status, speed, eta,
-│            media title, thumbnail, history (≤50)
+│            media title, thumbnail, uploader, duration, history (≤50)
 └── settings: Settings  ←→  TextBuffers (UI text ↔ Option<f64>/Option<u32>/String)
+
+StreamNestApp also owns a ThumbnailPreview (texture, url, original bytes, loading, error).
 ```
 
 - Settings changes mark `settings_dirty_at`; `flush_settings_if_due` writes at most once every 0.6 s.
@@ -149,7 +156,11 @@ so existing encrypted files load unchanged.
 ```
 FormatExtractor::extract(url)
   yt-dlp --dump-single-json --skip-download --no-color --no-warnings URL
-  → MediaInfo { title, thumbnail, is_playlist, options }
+  → MediaInfo { title, thumbnail, uploader, duration, is_playlist, options }
+
+ThumbnailService::load(url)
+  normalize_url → is_safe_url → curl/wget argv → image::load_from_memory → rgba pixels
+  → ThumbnailData { url, bytes, width, height, pixels } → egui texture on the UI thread
 
 FormatExtractor::extract_playlist(url, items_expr)
   yt-dlp ... --flat-playlist [--playlist-items 1,3,7-10] URL
@@ -210,7 +221,8 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-- Palette: indigo `#6366f1` primary, violet `#8b5cf6` secondary, dark background `#0b0b0d`, light `#fff7f5`.
+- Palette: YouTube red `#ff0033` primary, dark background `#0f0f0f`, cards `#1b1b1b`, surfaces `#272727`, light `#f9f9f9`.
+- The preview card renders a rounded 16:9 texture with a duration badge; the header uses a red play badge.
 - `theme::apply` builds `egui::Visuals` once per theme change; cards use `theme::card_frame`.
 - Toasts are an anchored `Area` with 3.2 s expiry.
 
@@ -220,7 +232,8 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 
 | Control | Implementation |
 | --- | --- |
-| URL allow-listing | `utils::validators::is_valid_url` — scheme, credentials, hosts, IP ranges, traversal strings, blocked ports |
+| URL allow-listing | `utils::validators::is_valid_url` — scheme, credentials, hosts, IP ranges, traversal strings, blocked ports (also applied to thumbnail URLs) |
+| Thumbnail fetch | argv-only `curl`/`wget` with `https,http` protocol restrictions and an 8 MB cap |
 | Path containment | `utils::file_manager::resolve_download_directory` — canonicalize + prefix check against home/`$TMPDIR`/`~/Downloads` |
 | Size cap | 5 GB (`MAX_DOWNLOAD_SIZE`), enforced from progress totals and again from downloaded bytes |
 | Encryption at rest | Fernet + 0o600 keys + atomic writes |
@@ -238,7 +251,8 @@ cargo test
 ```
 
 Tests focus on pure logic (validation, formatting, argv construction, progress parsing, version parsing,
-password rules, encrypted round-trip) so they run without a display, network, yt-dlp or ffmpeg.
+thumbnail decoding/safety, duration formatting, password rules, encrypted round-trip) so they run without a
+display, network, yt-dlp or ffmpeg.
 
 ---
 

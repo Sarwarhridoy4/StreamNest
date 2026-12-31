@@ -1,10 +1,10 @@
 use eframe::egui::{self, RichText};
 
 use crate::app::{StreamNestApp, Tab};
-use crate::state::DownloadMode;
+use crate::state::{detect_platform_label, DownloadMode};
 use crate::theme;
 use crate::ui;
-use crate::utils::file_manager::format_bytes;
+use crate::utils::file_manager::{format_bytes, format_duration};
 
 pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     ui.add_space(12.0);
@@ -12,6 +12,8 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         header_card(app, ui);
         ui.add_space(12.0);
         source_card(app, ui);
+        ui.add_space(12.0);
+        preview_card(app, ui);
         ui.add_space(12.0);
         options_card(app, ui);
         ui.add_space(12.0);
@@ -24,18 +26,41 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 }
 
 fn header_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
-    let dark = ui.visuals().dark_mode;
     ui::card(ui, |ui| {
         ui::header(
             ui,
-            "StreamNest Downloader",
-            "Load formats dynamically, then download video/audio or selected playlist items.",
+            "Downloader",
+            "Paste a link, load formats, check the preview and download.",
         );
-        ui.add_space(8.0);
-
+        ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            let color = theme::success_or_error(app.ffmpeg.missing);
-            ui.label(RichText::new(&app.ffmpeg.hint).size(12.0).color(color));
+            let engine = if app.ytdlp_version.is_empty() {
+                "not detected".to_string()
+            } else {
+                app.ytdlp_version.clone()
+            };
+            ui::chip(ui, "yt-dlp", &engine);
+            let ffmpeg = app
+                .ffmpeg
+                .version
+                .clone()
+                .unwrap_or_else(|| "not detected".to_string());
+            ui::chip(ui, "FFmpeg", &ffmpeg);
+            ui::chip(ui, "Mode", app.state.mode.as_str());
+        });
+
+        if app.ffmpeg.missing {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(&app.ffmpeg.hint)
+                    .size(12.0)
+                    .color(theme::WARNING),
+            );
+            ui::muted(ui, "Merging, remuxing and MP3 extraction need FFmpeg.");
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
             if app.ffmpeg.missing
                 && app.ffmpeg.supported
                 && ui::secondary_button(ui, "Install FFmpeg", !app.ffmpeg.running)
@@ -52,15 +77,6 @@ fn header_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 app.view.log_window = Some(crate::app::LogKind::Ytdlp);
             }
         });
-
-        if app.ffmpeg.missing {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Merging, remuxing and MP3 extraction need FFmpeg.")
-                    .size(11.0)
-                    .color(theme::text_muted(dark)),
-            );
-        }
     });
 }
 
@@ -68,15 +84,20 @@ fn source_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     ui::card(ui, |ui| {
         ui::section(ui, "Source");
         ui::labeled(ui, "Media URL", |ui| {
-            let response = ui::text_field(ui, &mut app.text.media_url, "Paste video/audio URL");
+            let response =
+                ui::text_field(ui, &mut app.text.media_url, "Paste a video or audio URL");
             if response.changed() {
                 app.state.url = app.text.media_url.trim().to_string();
+                app.reset_media_preview();
+            }
+            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                app.request_formats();
             }
         });
         ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {
-            if ui::secondary_button(ui, "Load Formats", !app.state.is_fetching_formats) {
+            if ui::primary_button(ui, "Load Formats", !app.state.is_fetching_formats) {
                 app.request_formats();
             }
             if app.state.is_fetching_formats {
@@ -88,44 +109,111 @@ fn source_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 app.view.tab = Tab::Playlist;
             }
         });
+    });
+}
 
-        if !app.state.media_title.is_empty() {
-            ui.add_space(10.0);
-            ui::section(ui, "Preview");
-            ui.label(RichText::new(&app.state.media_title).size(15.0).strong());
-            if app.media.is_playlist {
-                ui.label(
-                    RichText::new(
-                        "Detected a playlist. Use the Playlist tab to pick individual items.",
-                    )
-                    .size(11.0)
-                    .color(theme::WARNING),
-                );
-            }
-            if !app.state.thumbnail_url.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui::muted(ui, "Thumbnail URL:");
-                    ui.label(
-                        RichText::new(&app.state.thumbnail_url)
-                            .size(11.0)
-                            .monospace(),
-                    );
-                    let thumbnail = app.state.thumbnail_url.clone();
-                    if ui.small_button("Open").clicked() {
-                        crate::app::actions::open_url_logged(app, &thumbnail);
-                    }
+fn preview_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
+    ui::card(ui, |ui| {
+        ui::section(ui, "Preview");
+        ui.add_space(4.0);
+        let width = ui.available_width();
+        if width >= 640.0 {
+            let image_width = (width * 0.46).min(420.0);
+            ui.horizontal(|ui| {
+                draw_thumbnail(app, ui, image_width);
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    preview_details(app, ui);
                 });
-            }
+            });
+        } else {
+            draw_thumbnail(app, ui, width);
+            ui.add_space(8.0);
+            preview_details(app, ui);
         }
     });
+}
+
+fn draw_thumbnail(app: &StreamNestApp, ui: &mut egui::Ui, width: f32) {
+    let duration = format_duration(app.state.media_duration);
+    let badge = if duration.is_empty() {
+        None
+    } else {
+        Some(duration.as_str())
+    };
+    ui::thumbnail(
+        ui,
+        app.thumbnail.texture.as_ref(),
+        width,
+        app.thumbnail.loading,
+        app.thumbnail.error.as_deref(),
+        badge,
+    );
+}
+
+fn preview_details(app: &mut StreamNestApp, ui: &mut egui::Ui) {
+    let dark = ui.visuals().dark_mode;
+    if app.state.media_title.is_empty() {
+        ui.label(RichText::new("No media loaded").size(17.0).strong());
+        ui::muted(
+            ui,
+            "Load formats to see the title, channel, duration and thumbnail.",
+        );
+    } else {
+        ui.label(RichText::new(&app.state.media_title).size(17.0).strong());
+        ui.horizontal_wrapped(|ui| {
+            ui::chip(
+                ui,
+                "Platform",
+                detect_platform_label(&app.state.url).as_str(),
+            );
+            if !app.state.media_uploader.is_empty() {
+                ui::chip(ui, "Channel", &app.state.media_uploader);
+            }
+        });
+        if app.media.is_playlist {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("A playlist was detected. Use the Playlist tab to pick items.")
+                    .size(11.0)
+                    .color(theme::WARNING),
+            );
+        }
+    }
+
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        let label = if app.state.mode.is_audio() {
+            "Download audio"
+        } else {
+            "Download video"
+        };
+        if ui::primary_button(ui, label, !app.state.is_downloading) {
+            app.start_single_download();
+        }
+        if ui::secondary_button(ui, "Save thumbnail", app.thumbnail.bytes.is_some()) {
+            app.save_thumbnail();
+        }
+        if ui::secondary_button(ui, "Open image", !app.thumbnail.url.is_empty()) {
+            app.open_thumbnail_in_browser();
+        }
+    });
+
+    if let Some(error) = app.thumbnail.error.clone() {
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!("Thumbnail: {error}"))
+                .size(11.0)
+                .color(theme::text_muted(dark)),
+        );
+    }
 }
 
 fn options_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     ui::card(ui, |ui| {
         ui::section(ui, "Options");
-
         ui::labeled(ui, "Mode", |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .selectable_label(app.state.mode == DownloadMode::Video, "Video (MP4)")
                     .clicked()
@@ -177,14 +265,12 @@ fn options_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     });
             });
             ui.add_space(8.0);
-            ui::labeled(ui, "Estimated size", |ui| {
-                let text = if app.state.estimated_size_text.is_empty() {
-                    "Unknown"
-                } else {
-                    app.state.estimated_size_text.as_str()
-                };
-                ui::muted(ui, text);
-            });
+            let estimate = if app.state.estimated_size_text.is_empty() {
+                "Unknown".to_string()
+            } else {
+                app.state.estimated_size_text.clone()
+            };
+            ui::chip(ui, "Estimated size", &estimate);
         });
 
         ui.add_space(6.0);
@@ -242,13 +328,12 @@ fn progress_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            let download_enabled = !app.state.is_downloading;
             let label = if app.state.is_downloading {
                 "Downloading..."
             } else {
                 "Download"
             };
-            if ui::primary_button(ui, label, download_enabled) {
+            if ui::primary_button(ui, label, !app.state.is_downloading) {
                 app.start_single_download();
             }
             if ui::secondary_button(ui, "Cancel", app.state.is_downloading) {

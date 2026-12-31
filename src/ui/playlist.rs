@@ -3,7 +3,7 @@ use eframe::egui::{self, RichText};
 use crate::app::{parse_positive_int, StreamNestApp};
 use crate::theme;
 use crate::ui;
-use crate::utils::file_manager::format_bytes;
+use crate::utils::file_manager::{format_bytes, format_duration};
 
 pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     ui.add_space(12.0);
@@ -189,7 +189,7 @@ fn progress_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            if ui::primary_button(ui, "Download Selected", !app.playlist.entries.is_empty()) {
+            if ui::primary_button(ui, "Download Selected", !app.playlist.selected.is_empty()) {
                 app.start_playlist_download();
             }
             if ui::secondary_button(ui, "Select all", !app.playlist.entries.is_empty()) {
@@ -240,7 +240,12 @@ fn items_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 for entry in &entries {
                     let mut checked = app.playlist.selected.contains(&entry.index);
-                    let label = format!("{}. {}", entry.index, entry.title);
+                    let duration = format_duration(entry.duration);
+                    let label = if duration.is_empty() {
+                        format!("{}. {}", entry.index, entry.title)
+                    } else {
+                        format!("{}. {}  ({})", entry.index, entry.title, duration)
+                    };
                     if ui.checkbox(&mut checked, label).changed() {
                         toggles.push((entry.index, checked));
                     }

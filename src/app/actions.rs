@@ -7,7 +7,8 @@ use crate::services::downloader::{
     DownloadEvent, DownloadRequest, DownloadResult, Job, ProgressInfo, ProgressStatus,
 };
 use crate::services::ffmpeg::{self, InstallStep};
-use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo};
+use crate::services::format_extractor::{FormatExtractor, MediaInfo, PlaylistInfo, QualityOption};
+use crate::services::thumbnail;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{
     detect_platform_label, new_entry_id, utc_timestamp, DownloadContext, DownloadMode,
@@ -17,7 +18,7 @@ use crate::theme;
 use crate::utils::file_manager::{
     ensure_download_directory, format_eta, format_speed, resolve_download_directory,
 };
-use crate::utils::validators::is_valid_url;
+use crate::utils::validators::{is_valid_url, sanitize_filename_component};
 
 fn non_empty(value: &str) -> Option<String> {
     let trimmed = value.trim();
@@ -60,6 +61,8 @@ impl StreamNestApp {
             Ok(info) => {
                 self.state.media_title = info.title;
                 self.state.thumbnail_url = info.thumbnail;
+                self.state.media_uploader = info.uploader;
+                self.state.media_duration = info.duration;
                 self.media.is_playlist = info.is_playlist;
                 self.media.quality_options = info.options;
                 if !self
@@ -73,12 +76,101 @@ impl StreamNestApp {
                 self.update_estimated_size();
                 self.set_status("Formats loaded");
                 self.show_toast("Formats loaded successfully.", theme::SUCCESS);
+                self.request_thumbnail(self.state.thumbnail_url.clone());
             }
             Err(message) => {
                 self.set_status(format!("Format extraction failed: {message}"));
                 self.show_toast("Format extraction failed.", theme::ERROR);
             }
         }
+    }
+
+    /// Clears metadata when the URL changes so a stale preview is never shown.
+    pub fn reset_media_preview(&mut self) {
+        self.state.media_title.clear();
+        self.state.thumbnail_url.clear();
+        self.state.media_uploader.clear();
+        self.state.media_duration = None;
+        self.state.estimated_size_text.clear();
+        self.state.quality = "best".to_string();
+        self.media.is_playlist = false;
+        self.media.quality_options = vec![QualityOption::best(), QualityOption::worst()];
+        self.request_thumbnail(String::new());
+    }
+
+    // -------------------------------------------------------------- thumbnail
+
+    /// Loads the preview image on a worker thread; the UI drains the result as a texture.
+    pub fn request_thumbnail(&mut self, url: String) {
+        self.thumbnail.texture = None;
+        self.thumbnail.bytes = None;
+        self.thumbnail.error = None;
+        self.thumbnail.url = url.clone();
+        self.thumbnail.loading = !url.is_empty();
+        if url.is_empty() {
+            return;
+        }
+
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = thumbnail::load(&url);
+            let _ = tx.send(AppEvent::Thumbnail { url, result });
+        });
+    }
+
+    /// Saves the original preview bytes next to the downloaded media.
+    pub fn save_thumbnail(&mut self) {
+        let Some(bytes) = self.thumbnail.bytes.clone() else {
+            self.show_toast("No thumbnail is available to save yet.", theme::WARNING);
+            return;
+        };
+
+        let directory = ensure_download_directory(Some(self.state.save_directory.as_str()));
+        let title = if self.state.media_title.is_empty() {
+            "streamnest-thumbnail".to_string()
+        } else {
+            self.state.media_title.clone()
+        };
+        let stem: String = sanitize_filename_component(&title)
+            .chars()
+            .take(80)
+            .collect();
+        let extension = thumbnail::extension(&bytes);
+
+        let mut target = directory.join(format!("{stem}.{extension}"));
+        for suffix in 1..100 {
+            if !target.exists() {
+                break;
+            }
+            target = directory.join(format!("{stem}-{suffix}.{extension}"));
+        }
+        if target.exists() {
+            let message = "Could not save thumbnail: no free filename was found.".to_string();
+            self.set_status(message.clone());
+            self.show_toast(message, theme::ERROR);
+            return;
+        }
+
+        match std::fs::write(&target, &bytes) {
+            Ok(()) => {
+                let message = format!("Thumbnail saved to {}", target.display());
+                self.set_status(message);
+                self.show_toast("Thumbnail saved.", theme::SUCCESS);
+            }
+            Err(error) => {
+                let message = format!("Could not save thumbnail: {error}");
+                self.set_status(message.clone());
+                self.show_toast(message, theme::ERROR);
+            }
+        }
+    }
+
+    pub fn open_thumbnail_in_browser(&mut self) {
+        let url = self.thumbnail.url.clone();
+        if url.is_empty() {
+            return;
+        }
+        open_url_logged(self, &url);
     }
 
     // --------------------------------------------------------------- playlist
@@ -230,12 +322,6 @@ impl StreamNestApp {
             self.show_toast("Invalid URL.", theme::ERROR);
             return;
         }
-        if self.state.media_title.is_empty() {
-            self.set_status("Please click Load Formats first.");
-            self.show_toast("Load formats before downloading.", theme::WARNING);
-            return;
-        }
-
         let save_dir = ensure_download_directory(Some(self.state.save_directory.as_str()));
         self.state.save_directory = save_dir.to_string_lossy().to_string();
         self.text.save_dir = self.state.save_directory.clone();

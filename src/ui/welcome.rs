@@ -31,7 +31,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 );
                 ui.add_space(8.0);
 
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if app.ffmpeg.missing
                         && app.ffmpeg.supported
                         && ui::secondary_button(ui, "Install FFmpeg", !app.ffmpeg.running)
@@ -73,6 +73,7 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                         "Encrypted local data",
                         "Fernet encrypted history and settings",
                     ),
+                    ("Live previews", "Thumbnail, title, channel and duration"),
                 ] {
                     let dark = ui.visuals().dark_mode;
                     egui::Frame::NONE

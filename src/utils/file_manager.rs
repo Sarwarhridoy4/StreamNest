@@ -134,6 +134,21 @@ pub fn format_eta(seconds: Option<u64>) -> String {
     }
 }
 
+/// Compact clock-style duration used by thumbnail badges and playlist rows.
+pub fn format_duration(seconds: Option<u64>) -> String {
+    let Some(total) = seconds else {
+        return String::new();
+    };
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let secs = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
 pub fn is_download_size_allowed(num_bytes: Option<u64>) -> bool {
     match num_bytes {
         Some(value) => value <= MAX_DOWNLOAD_SIZE,
@@ -167,6 +182,15 @@ mod tests {
         assert_eq!(format_eta(Some(45)), "45s");
         assert_eq!(format_eta(Some(125)), "2m 5s");
         assert_eq!(format_eta(Some(3661)), "1h 1m 1s");
+    }
+
+    #[test]
+    fn formats_durations() {
+        assert_eq!(format_duration(None), "");
+        assert_eq!(format_duration(Some(0)), "0:00");
+        assert_eq!(format_duration(Some(45)), "0:45");
+        assert_eq!(format_duration(Some(605)), "10:05");
+        assert_eq!(format_duration(Some(3661)), "1:01:01");
     }
 
     #[test]
