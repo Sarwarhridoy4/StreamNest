@@ -72,7 +72,7 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             .unwrap_or_else(|| "Best".to_string());
 
         ui.horizontal_wrapped(|ui| {
-            ui::labeled(ui, "Quality", |ui| {
+            ui::labeled_width(ui, "Quality", 212.0, |ui| {
                 egui::ComboBox::from_id_salt("playlist-quality")
                     .selected_text(selected_label)
                     .width(200.0)
@@ -121,10 +121,9 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
         ui.add_space(6.0);
         ui::section(ui, "Playlist options");
+        let mut changed = false;
         ui.horizontal_wrapped(|ui| {
-            let mut changed = false;
-
-            ui::labeled(ui, "Start index", |ui| {
+            ui::labeled_width(ui, "Start index", 136.0, |ui| {
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut app.text.playlist_start)
                         .hint_text("Start at item N")
@@ -132,7 +131,7 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 );
                 changed |= response.changed();
             });
-            ui::labeled(ui, "End index", |ui| {
+            ui::labeled_width(ui, "End index", 136.0, |ui| {
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut app.text.playlist_end)
                         .hint_text("Stop at item N")
@@ -140,6 +139,8 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                 );
                 changed |= response.changed();
             });
+        });
+        ui.horizontal_wrapped(|ui| {
             changed |= ui
                 .checkbox(&mut app.state.settings.skip_unavailable, "Skip unavailable")
                 .changed();
@@ -149,13 +150,13 @@ fn setup_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                     "No abort on error",
                 )
                 .changed();
-
-            if changed {
-                app.state.settings.playlist_start = parse_positive_int(&app.text.playlist_start);
-                app.state.settings.playlist_end = parse_positive_int(&app.text.playlist_end);
-                app.mark_settings_dirty(ui.ctx());
-            }
         });
+
+        if changed {
+            app.state.settings.playlist_start = parse_positive_int(&app.text.playlist_start);
+            app.state.settings.playlist_end = parse_positive_int(&app.text.playlist_end);
+            app.mark_settings_dirty(ui.ctx());
+        }
     });
 }
 

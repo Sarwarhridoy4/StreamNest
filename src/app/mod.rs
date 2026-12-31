@@ -577,22 +577,31 @@ impl StreamNestApp {
                 ui.horizontal_wrapped(|ui| {
                     ui::play_badge(ui, 26.0);
                     ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("StreamNest").strong().size(18.0));
-                        ui.label(
-                            RichText::new("VIDEO · AUDIO · PLAYLISTS")
-                                .size(9.5)
-                                .color(theme::text_muted(dark)),
-                        );
+                    ui.allocate_ui(egui::vec2(180.0, 36.0), |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("StreamNest").strong().size(18.0));
+                            ui.label(
+                                RichText::new("VIDEO · AUDIO · PLAYLISTS")
+                                    .size(9.5)
+                                    .color(theme::text_muted(dark)),
+                            );
+                        });
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut draw_actions = |ui: &mut egui::Ui| {
                         if ui::secondary_button(ui, &theme_label, true) {
                             toggle_theme = true;
                         }
                         if show_back && ui::secondary_button(ui, "Home", true) {
                             back_to_welcome = true;
                         }
-                    });
+                    };
+                    if ui.available_width() >= 260.0 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            draw_actions(ui);
+                        });
+                    } else {
+                        draw_actions(ui);
+                    }
                 });
             });
 

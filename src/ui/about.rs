@@ -9,6 +9,28 @@ const WEBSITE: &str = "https://streamnest-puce.vercel.app";
 const REPOSITORY: &str = "https://github.com/Sarwarhridoy4/StreamNest";
 const PROFILE: &str = "https://github.com/Sarwarhridoy4";
 
+const FEATURES: [&str; 8] = [
+    "Single downloads",
+    "Playlist support",
+    "Live progress & ETA",
+    "Encrypted history",
+    "Thumbnail previews",
+    "Secure URL validation",
+    "Dark & light themes",
+    "Sequential queue",
+];
+
+const LINKS: [(&str, &str, &str, &str); 3] = [
+    ("Official website", WEBSITE, "Open website", WEBSITE),
+    ("Source code", REPOSITORY, "View on GitHub", REPOSITORY),
+    (
+        "Developer",
+        "Sarwar Hossain",
+        "Open GitHub profile",
+        PROFILE,
+    ),
+];
+
 pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     let dark = ui.visuals().dark_mode;
 
@@ -49,24 +71,8 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             ui.add_space(8.0);
 
             ui.horizontal_wrapped(|ui| {
-                for label in [
-                    "Single downloads",
-                    "Playlist support",
-                    "Live progress & ETA",
-                    "Encrypted history",
-                    "Thumbnail previews",
-                    "Secure URL validation",
-                    "Dark & light themes",
-                    "Sequential queue",
-                ] {
-                    egui::Frame::NONE
-                        .fill(theme::chip_bg(dark))
-                        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-                        .corner_radius(egui::CornerRadius::same(10))
-                        .inner_margin(egui::Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(label).size(11.5));
-                        });
+                for label in FEATURES {
+                    ui::tag(ui, label);
                 }
             });
 
@@ -74,33 +80,21 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             ui.separator();
             ui.add_space(8.0);
 
-            ui.columns(3, |columns| {
-                for (index, (title, value, action)) in [
-                    ("Official website", WEBSITE, "Open website"),
-                    ("Source code", REPOSITORY, "View on GitHub"),
-                    ("Developer", "Sarwar Hossain", "Open GitHub profile"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let column = &mut columns[index];
-                    column.label(RichText::new(title).size(12.5).strong());
-                    column.add_space(4.0);
-                    column.label(
+            ui::flow_rows(ui, &LINKS, 220.0, 104.0, 12.0, 3, |ui, link, _width| {
+                let (title, value, action, url) = *link;
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).size(12.5).strong());
+                    ui.add_space(4.0);
+                    ui.label(
                         RichText::new(value)
                             .size(10.5)
                             .color(theme::text_muted(dark)),
                     );
-                    column.add_space(6.0);
-                    if ui::secondary_button(column, action, true) {
-                        let url = match index {
-                            0 => WEBSITE,
-                            1 => REPOSITORY,
-                            _ => PROFILE,
-                        };
+                    ui.add_space(6.0);
+                    if ui::secondary_button(ui, action, true) {
                         open_url_logged(app, url);
                     }
-                }
+                });
             });
 
             ui.add_space(12.0);

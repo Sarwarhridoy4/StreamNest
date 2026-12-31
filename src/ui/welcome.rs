@@ -4,6 +4,22 @@ use crate::app::{StreamNestApp, Tab};
 use crate::theme;
 use crate::ui;
 
+const FEATURES: [(&str, &str); 4] = [
+    (
+        "Single downloads",
+        "Video (MP4) and audio (MP3) with quality selection",
+    ),
+    (
+        "Playlists",
+        "Range selection, per-item picking, sequential queue",
+    ),
+    (
+        "Encrypted local data",
+        "Fernet encrypted history and settings",
+    ),
+    ("Live previews", "Thumbnail, title, channel and duration"),
+];
+
 pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
     let dark = ui.visuals().dark_mode;
 
@@ -58,41 +74,24 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         });
 
         ui.add_space(14.0);
-        ui::centered(ui, 760.0, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (title, detail) in [
-                    (
-                        "Single downloads",
-                        "Video (MP4) and audio (MP3) with quality selection",
-                    ),
-                    (
-                        "Playlists",
-                        "Range selection, per-item picking, sequential queue",
-                    ),
-                    (
-                        "Encrypted local data",
-                        "Fernet encrypted history and settings",
-                    ),
-                    ("Live previews", "Thumbnail, title, channel and duration"),
-                ] {
-                    let dark = ui.visuals().dark_mode;
-                    egui::Frame::NONE
-                        .fill(theme::chip_bg(dark))
-                        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-                        .corner_radius(egui::CornerRadius::same(12))
-                        .inner_margin(egui::Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(title).size(12.5).strong());
-                                ui.label(
-                                    RichText::new(detail)
-                                        .size(11.0)
-                                        .color(theme::text_muted(dark)),
-                                );
-                            });
-                        });
-                }
-            });
+        ui::flow_rows(ui, &FEATURES, 170.0, 80.0, 12.0, 4, |ui, item, _width| {
+            let (title, detail) = *item;
+            let dark = ui.visuals().dark_mode;
+            egui::Frame::NONE
+                .fill(theme::chip_bg(dark))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(title).size(12.5).strong());
+                        ui.label(
+                            RichText::new(detail)
+                                .size(11.0)
+                                .color(theme::text_muted(dark)),
+                        );
+                    });
+                });
         });
     });
 }

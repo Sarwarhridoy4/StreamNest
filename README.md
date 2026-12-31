@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.3.0
+- **Version:** 3.3.1
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -195,7 +195,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The suite contains 53 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+The suite contains 56 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
 playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
 PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
 FFmpeg version parsing, password validation and encrypted-store round-trips.

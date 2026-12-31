@@ -223,7 +223,7 @@ fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
         &mut app.text.subtitles_langs,
     );
     ui.add_space(6.0);
-    ui::labeled(ui, "Convert subtitles", |ui| {
+    ui::labeled_width(ui, "Convert subtitles", 170.0, |ui| {
         egui::ComboBox::from_id_salt("convert-subs")
             .selected_text(if app.state.settings.convert_subs.is_empty() {
                 "Keep original".to_string()
@@ -258,7 +258,7 @@ fn cookies_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
     let mut changed = false;
 
     ui.horizontal_wrapped(|ui| {
-        ui::labeled(ui, "Cookies from browser", |ui| {
+        ui::labeled_width(ui, "Cookies from browser", 170.0, |ui| {
             let selected = if app.state.settings.cookies_from_browser.is_empty() {
                 "None".to_string()
             } else {
@@ -321,7 +321,7 @@ fn thumbnails_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
             )
             .changed();
     });
-    ui::labeled(ui, "Convert thumbnail", |ui| {
+    ui::labeled_width(ui, "Convert thumbnail", 170.0, |ui| {
         egui::ComboBox::from_id_salt("convert-thumbnails")
             .selected_text(if app.state.settings.convert_thumbnails.is_empty() {
                 "Keep original".to_string()

@@ -26,6 +26,54 @@ pub fn centered(ui: &mut egui::Ui, max_width: f32, add: impl FnOnce(&mut egui::U
     });
 }
 
+/// How many equal columns fit in a space, and the width of each column.
+///
+/// Wrapping layouts squeeze a nested `Frame`/`Ui` into the leftover sliver of a row, so responsive
+/// surfaces compute their columns up front and give every cell an exact width instead.
+pub fn responsive_columns(
+    available_width: f32,
+    min_column_width: f32,
+    gap: f32,
+    max_columns: usize,
+) -> (usize, f32) {
+    let available = available_width.max(1.0);
+    let min_column_width = min_column_width.max(1.0);
+    let gap = gap.max(0.0);
+    let max_columns = max_columns.max(1);
+    let mut columns = 1;
+    for candidate in 2..=max_columns {
+        let width = (available - gap * (candidate - 1) as f32) / candidate as f32;
+        if width >= min_column_width {
+            columns = candidate;
+        }
+    }
+    let width = (available - gap * (columns - 1) as f32) / columns as f32;
+    (columns, width.max(1.0))
+}
+
+/// Lays out fixed-width cells in rows sized for the current available width.
+pub fn flow_rows<T: Clone>(
+    ui: &mut egui::Ui,
+    items: &[T],
+    min_width: f32,
+    height: f32,
+    gap: f32,
+    max_columns: usize,
+    mut draw: impl FnMut(&mut egui::Ui, &T, f32),
+) {
+    let (columns, width) = responsive_columns(ui.available_width(), min_width, gap, max_columns);
+    for row in items.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for item in row {
+                ui.allocate_ui(egui::vec2(width, height), |ui| {
+                    draw(ui, item, width);
+                });
+            }
+        });
+    }
+}
+
 pub fn logo(ui: &mut egui::Ui, texture: Option<&egui::TextureHandle>, size: f32) {
     match texture {
         Some(texture) => {
@@ -213,24 +261,86 @@ pub fn labeled(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) 
     });
 }
 
+/// Labeled control with an exact footprint, safe inside wrapping horizontal layouts.
+pub fn labeled_width(ui: &mut egui::Ui, label: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let width = width.min(ui.available_width().max(80.0));
+    ui.allocate_ui(egui::vec2(width, 52.0), |ui| {
+        labeled(ui, label, add);
+    });
+}
+
+fn fit_text(value: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    if chars.len() <= max_chars {
+        return value.to_string();
+    }
+    let keep = max_chars.saturating_sub(3);
+    format!("{}...", chars.iter().take(keep).collect::<String>())
+}
+
+/// Fixed-size label/value chip: a known width lets wrapping layouts move it to a new row
+/// instead of compressing its text into a vertical strip of letters.
 pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
     let dark = ui.visuals().dark_mode;
-    let value = if value.trim().is_empty() { "-" } else { value };
-    egui::Frame::NONE
-        .fill(theme::chip_bg(dark))
-        .stroke(egui::Stroke::new(1.0_f32, theme::border(dark)))
-        .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(12, 7))
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(label)
-                        .size(9.5)
-                        .color(theme::text_muted(dark)),
-                );
-                ui.label(RichText::new(value).size(12.5));
-            });
-        });
+    let value = if value.trim().is_empty() {
+        "-".to_string()
+    } else {
+        fit_text(value.trim(), 28)
+    };
+    let painter = ui.painter().clone();
+    let label_galley = painter.layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(9.5),
+        theme::text_muted(dark),
+    );
+    let value_galley = painter.layout_no_wrap(
+        value,
+        egui::FontId::proportional(12.5),
+        theme::text_primary(dark),
+    );
+    let padding = egui::vec2(12.0, 7.0);
+    let width = label_galley
+        .size()
+        .x
+        .max(value_galley.size().x)
+        .min(ui.available_width().max(96.0))
+        + padding.x * 2.0;
+    let height = label_galley.size().y + value_galley.size().y + padding.y * 2.0 + 2.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    painter.rect_filled(rect, egui::CornerRadius::same(10), theme::chip_bg(dark));
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(10),
+        egui::Stroke::new(1.0_f32, theme::border(dark)),
+        egui::StrokeKind::Middle,
+    );
+    painter.galley(rect.min + padding, label_galley, theme::text_muted(dark));
+    painter.galley(
+        rect.min + padding + egui::vec2(0.0, label_galley.size().y + 2.0),
+        value_galley,
+        theme::text_primary(dark),
+    );
+}
+
+/// Single-line pill whose width is measured from its text so it wraps as a unit.
+pub fn tag(ui: &mut egui::Ui, label: &str) {
+    let dark = ui.visuals().dark_mode;
+    let painter = ui.painter().clone();
+    let galley = painter.layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(11.5),
+        theme::text_primary(dark),
+    );
+    let padding = egui::vec2(10.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + padding * 2.0, egui::Sense::hover());
+    painter.rect_filled(rect, egui::CornerRadius::same(10), theme::chip_bg(dark));
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(10),
+        egui::Stroke::new(1.0_f32, theme::border(dark)),
+        egui::StrokeKind::Middle,
+    );
+    painter.galley(rect.min + padding, galley, theme::text_primary(dark));
 }
 
 pub fn progress(ui: &mut egui::Ui, value: f32) {
@@ -320,4 +430,34 @@ pub fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
         .corner_radius(egui::CornerRadius::same(18))
         .min_size(egui::vec2(96.0, 32.0));
     ui.add(button).clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn responsive_columns_fit_the_available_width() {
+        let (three, width_three) = responsive_columns(760.0, 220.0, 12.0, 4);
+        assert_eq!(three, 3);
+        assert!((width_three - 245.333).abs() < 0.01);
+        assert_eq!(responsive_columns(760.0, 170.0, 12.0, 4), (4, 181.0));
+        assert_eq!(responsive_columns(320.0, 220.0, 12.0, 3), (1, 320.0));
+        assert_eq!(responsive_columns(0.0, 220.0, 12.0, 3).0, 1);
+    }
+
+    #[test]
+    fn responsive_columns_never_exceed_the_requested_maximum() {
+        assert_eq!(responsive_columns(2000.0, 220.0, 12.0, 3).0, 3);
+        assert_eq!(responsive_columns(2000.0, 220.0, 12.0, 0).0, 1);
+    }
+
+    #[test]
+    fn long_chip_values_are_truncated() {
+        assert_eq!(fit_text("Best", 28), "Best");
+        assert_eq!(
+            fit_text("a-very-long-filename-that-goes-on.mp4", 12),
+            "a-very-lo..."
+        );
+    }
 }

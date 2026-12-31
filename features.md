@@ -1,6 +1,6 @@
 # StreamNest features
 
-Status of yt-dlp capabilities in the pure-Rust implementation (v3.3.0).
+Status of yt-dlp capabilities in the pure-Rust implementation (v3.3.1).
 ✅ implemented · ⬜ planned
 
 ## Downloads
@@ -74,6 +74,7 @@ Status of yt-dlp capabilities in the pure-Rust implementation (v3.3.0).
 | Thumbnail rendering in-app | ✅ (rendered 16:9 preview + duration badge) |
 | Save thumbnail image to disk | ✅ (original bytes + detected extension) |
 | YouTube-inspired dark/light theme | ✅ (red accent, neutral surfaces) |
+| Responsive wrapping layout + dock/window icon | ✅ (width-aware cells, embedded 256 px icon) |
 | Live OS theme change detection | ⬜ (uses launch-time detection) |
 | Portable FFmpeg binary download | ⬜ (package managers only) |
 | Concurrent (parallel) downloads | ⬜ (sequential queue by design) |
