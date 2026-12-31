@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.4.0
+- **Version:** 3.4.1
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -27,7 +27,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | FFmpeg | Detection with version parsing, platform-specific install hints, guided auto-install (apt/dnf/yum/pacman/zypper/brew/winget) |
 | History | Fernet-encrypted local history (50 entries) with details dialog and erase confirmation |
 | Settings | Encrypted persistence of all engine options, debounced writes |
-| Automatic setup | Detects/installs a JS runtime (Deno/Node/QuickJS/Bun), keeps yt-dlp current, detects 9 browsers, applies `--js-runtimes` and cookies automatically; one-click "Fix automatically" on failures |
+| Automatic setup | Detects/installs a JS runtime (Deno recommended; node/QuickJS supported; bun deprecated), keeps yt-dlp current, detects 9 browsers, applies `--js-runtimes`, `--remote-components ejs:github` and cookies automatically; one-click "Fix automatically" on failures |
 | Companion extension | Bundled Manifest V3 extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox; send the current page or right-click a link straight into the app |
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
@@ -43,7 +43,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Rust 1.76+ (`cargo`) | Building the app |
 | [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) standalone binary | Download engine (found on `PATH`, downloaded by the app, or set `STREAMNEST_YTDLP`) |
 | [`ffmpeg`](https://ffmpeg.org/) | Merge/remux, MP3 extraction, subtitle/thumbnail embedding |
-| A JavaScript runtime (`deno` 2.3+, `node` 22+, `quickjs` or `bun`) | Needed by `yt-dlp-ejs` for full YouTube support; StreamNest installs Deno for you if none is found |
+| A JavaScript runtime (`deno` 2.3+, `node` 22+, `quickjs` 2023-12-9+; `bun` 1.2.11–1.3.14 deprecated) | Needed by `yt-dlp-ejs` for full YouTube support; StreamNest installs Deno for you if none is usable |
 | `curl` or `wget` | Fetching thumbnail previews and installing the standalone yt-dlp/Deno binaries (argv-only) |
 
 Linux additionally needs the usual desktop build libraries for `winit`/`glutin`:
@@ -224,7 +224,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The suite contains 70 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+The suite contains 76 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
 playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
 PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
 FFmpeg version parsing, password validation, encrypted-store round-trips, runtime version detection,

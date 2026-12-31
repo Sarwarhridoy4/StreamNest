@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.1] - 2026-12-31
+
+### Fixed — yt-dlp EJS/JS-runtime failures (format extraction and extension downloads)
+- Followed the official yt-dlp EJS wiki: Deno 2.3+ is recommended, node 22+, QuickJS
+  2023-12-9+ (any QuickJS-ng) are supported, and **bun is deprecated with a hard cap at
+  1.3.14**. Bundled `bun 1.4.2` was wrongly reported as a ready runtime, so no runtime was
+  actually applied. Unsupported/deprecated runtimes now carry a visible reason in Quick setup
+  and trigger the managed Deno install.
+- Detection now runs synchronously at startup, so format extraction, single/playlist downloads
+  and extension links have `--js-runtimes` / `--no-js-runtimes` flags from the first frame.
+  Requests are deferred and retried automatically when the runtime install is still running.
+- Effective runtime values are the **union** of custom settings and detected usable runtimes, so
+  a stale saved value such as `node` (when node is not installed) can no longer disable EJS.
+  Auto setup removes unusable custom values and shows "Automatic (detected runtime)".
+- Added `--remote-components ejs:github` (documented fix for PyPI/distro yt-dlp builds that do
+  not bundle `yt-dlp-ejs`), with a Quick setup selector for GitHub / npm / off. Official
+  standalone binaries bundle the scripts, so the flag is harmless there.
+- Added `--remote-components` to `DownloadRequest`, ensured `FormatExtractor` env flags refresh
+  on settings changes, enforced Deno's minimum version on install, and gated old yt-dlp builds
+  (pre-2025.11.12, which reject the EJS flags) behind auto-update.
+- Failure hints now cover challenge-solver/signature failures and unsupported EJS flags with the
+  documented versions and flags.
+
+### Tests
+- 6 new unit tests: bun version cap/deprecation, runtime union, usable-value checking, EJS flag
+  version gating, remote-component args, download args (76 tests total).
+
 ## [3.4.0] - 2026-12-31
 
 ### Added — automatic setup (ready to use)

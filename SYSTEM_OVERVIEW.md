@@ -229,8 +229,9 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 - `main.rs` embeds `assets/icon-256.png` as `egui::IconData` and sets `with_app_id("streamnest")`, matching
   `StartupWMClass` in the desktop entry so docks and alt-tab show the StreamNest icon.
 - Toasts are an anchored `Area` with 3.2 s expiry.
-- `services/runtime.rs` detects/installs JS runtimes, keeps yt-dlp current and detects supported
-  browsers; `services/bridge.rs` accepts links from the bundled Chromium/Firefox extension over a
+- `services/runtime.rs` detects/installs JS runtimes (wiki version bounds, bun capped at 1.3.14),
+  keeps yt-dlp current, enables `--remote-components ejs:github`, gates pre-2025.11.12 builds and
+  detects supported browsers; `services/bridge.rs` accepts links from the bundled Chromium/Firefox extension over a
   loopback-only HTTP endpoint. Both feed `AppEvent`s handled by `pump_events`.
 
 ---

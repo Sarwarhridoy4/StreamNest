@@ -206,6 +206,8 @@ pub struct Settings {
     pub add_metadata: bool,
     pub playlist_random: bool,
     pub js_runtimes: String,
+    /// `--remote-components` mode: "" / "github" (default), "npm", or "none".
+    pub remote_components: String,
     pub user_agent: String,
     pub referer: String,
     pub socket_timeout: Option<f64>,
