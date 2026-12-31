@@ -1,6 +1,7 @@
 use eframe::egui::{self, RichText};
 
 use crate::app::StreamNestApp;
+use crate::services::{bridge, runtime};
 use crate::theme;
 use crate::ui;
 
@@ -18,11 +19,16 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
     ui.add_space(12.0);
     ui::centered(ui, ui::CONTENT_MAX_WIDTH, |ui| {
+        quick_setup(app, ui);
+        ui.add_space(12.0);
+        extension_card(app, ui);
+        ui.add_space(12.0);
+
         ui::card(ui, |ui| {
             ui::header(
                 ui,
-                "Settings",
-                "Advanced yt-dlp engine options. These apply to both single and playlist downloads.",
+                "Advanced settings",
+                "Optional yt-dlp engine options. These apply to both single and playlist downloads.",
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -155,12 +161,6 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             changed |= text_row(ui, "Referer", "Referer URL", &mut app.text.referer);
             changed |= text_row(
                 ui,
-                "JS runtime",
-                "Optional: deno, node, or deno:/path/to/deno (newer yt-dlp needs it for YouTube)",
-                &mut app.text.js_runtimes,
-            );
-            changed |= text_row(
-                ui,
                 "Socket timeout",
                 "Seconds before failing on unresponsive host",
                 &mut app.text.socket_timeout,
@@ -196,6 +196,262 @@ pub fn draw(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// One-card "ready to use" setup: detection status, one-click fix and the two settings
+/// yt-dlp errors actually ask for (JS runtime and browser cookies).
+fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
+    let dark = ui.visuals().dark_mode;
+    let mut changed = false;
+    let mut rerun = false;
+    let mut update = false;
+
+    ui::card(ui, |ui| {
+        ui::header(
+            ui,
+            "Quick setup",
+            "StreamNest detects and applies what yt-dlp needs automatically. Override anything below.",
+        );
+        ui.add_space(8.0);
+
+        let runtime_label = match app.environment.best_runtime() {
+            Some(runtime) => runtime.display(),
+            None => "not found".to_string(),
+        };
+        let browser_label = match app.state.settings.cookies_from_browser.trim() {
+            value if !value.is_empty() => value.to_string(),
+            _ => "off".to_string(),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui::chip(
+                ui,
+                "YT-DLP",
+                if app.ytdlp_version.is_empty() {
+                    "checking"
+                } else {
+                    app.ytdlp_version.as_str()
+                },
+            );
+            ui::chip(ui, "JS RUNTIME", &runtime_label);
+            ui::chip(ui, "BROWSER COOKIES", &browser_label);
+            ui::chip(
+                ui,
+                "BROWSERS FOUND",
+                &app.environment.browsers.len().to_string(),
+            );
+        });
+        ui.add_space(10.0);
+
+        ui.horizontal_wrapped(|ui| {
+            if ui::primary_button(ui, "Detect & fix automatically", !app.setup.running) {
+                rerun = true;
+            }
+            if ui::secondary_button(ui, "Install / update yt-dlp", true) {
+                update = true;
+            }
+            if app.setup.running {
+                ui.add(egui::Spinner::new().size(16.0));
+            }
+        });
+        if !app.setup.status.is_empty() {
+            ui.add_space(6.0);
+            ui::muted(ui, &app.setup.status);
+        }
+        for action in app.setup.actions.iter().take(4) {
+            ui::muted(ui, &format!("• {action}"));
+        }
+        for error in app.setup.errors.iter().take(2) {
+            ui.label(
+                RichText::new(format!("• {error}"))
+                    .size(11.5)
+                    .color(theme::WARNING),
+            );
+        }
+        ui.add_space(10.0);
+
+        let selected_runtime = if app.text.js_runtimes.trim().is_empty() {
+            "Automatic (detected)".to_string()
+        } else {
+            app.text.js_runtimes.clone()
+        };
+        let runtimes: Vec<runtime::JsRuntime> = app
+            .environment
+            .runtimes
+            .iter()
+            .filter(|item| item.supported)
+            .cloned()
+            .collect();
+        ui::labeled_width(ui, "JavaScript runtime", 270.0, |ui| {
+            egui::ComboBox::from_id_salt("js-runtime-choice")
+                .selected_text(selected_runtime)
+                .width(250.0)
+                .show_ui(ui, |ui| {
+                    changed |= ui
+                        .selectable_value(
+                            &mut app.text.js_runtimes,
+                            String::new(),
+                            "Automatic (detected)",
+                        )
+                        .changed();
+                    for item in &runtimes {
+                        changed |= ui
+                            .selectable_value(
+                                &mut app.text.js_runtimes,
+                                item.yt_dlp_value(),
+                                item.display(),
+                            )
+                            .changed();
+                    }
+                    for name in ["deno", "node", "quickjs", "bun"] {
+                        changed |= ui
+                            .selectable_value(
+                                &mut app.text.js_runtimes,
+                                name.to_string(),
+                                format!("{name} (from PATH)"),
+                            )
+                            .changed();
+                    }
+                });
+        });
+        changed |= text_row(
+            ui,
+            "Custom JS runtime value",
+            "Optional: deno:/path/to/deno, node, quickjs, bun (comma separated)",
+            &mut app.text.js_runtimes,
+        );
+
+        let selected_browser = if app.state.settings.cookies_from_browser.is_empty() {
+            "None".to_string()
+        } else {
+            app.state.settings.cookies_from_browser.clone()
+        };
+        let browsers: Vec<runtime::Browser> = app.environment.browsers.clone();
+        ui::labeled_width(ui, "Cookies from browser", 270.0, |ui| {
+            egui::ComboBox::from_id_salt("cookies-browser")
+                .selected_text(selected_browser)
+                .width(250.0)
+                .show_ui(ui, |ui| {
+                    changed |= ui
+                        .selectable_value(
+                            &mut app.state.settings.cookies_from_browser,
+                            String::new(),
+                            "None",
+                        )
+                        .changed();
+                    for browser in &browsers {
+                        changed |= ui
+                            .selectable_value(
+                                &mut app.state.settings.cookies_from_browser,
+                                browser.key.clone(),
+                                format!("{} (detected)", browser.label),
+                            )
+                            .changed();
+                    }
+                    for key in runtime::SUPPORTED_BROWSERS {
+                        if !browsers.iter().any(|browser| browser.key == key) {
+                            changed |= ui
+                                .selectable_value(
+                                    &mut app.state.settings.cookies_from_browser,
+                                    key.to_string(),
+                                    key,
+                                )
+                                .changed();
+                        }
+                    }
+                });
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Per yt-dlp's docs: --js-runtimes RUNTIME[:PATH] (deno, node, quickjs, bun) and \
+                 --cookies-from-browser BROWSER. Detected items are applied automatically; \
+                 browser cookies are enabled when a 403/sign-in failure asks for the fix.",
+            )
+            .size(11.0)
+            .color(theme::text_muted(dark)),
+        );
+
+        app.sync_settings_from_buffers();
+        if changed {
+            app.mark_settings_dirty(ui.ctx());
+        }
+    });
+
+    if rerun {
+        app.start_auto_setup();
+    }
+    if update {
+        app.update_ytdlp();
+    }
+}
+
+fn extension_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
+    let dark = ui.visuals().dark_mode;
+    let mut open_chromium = false;
+    let mut open_firefox = false;
+    let browsers: Vec<runtime::Browser> = app.environment.browsers.clone();
+
+    ui::card(ui, |ui| {
+        ui::header(
+            ui,
+            "Companion browser extension",
+            "Send the site you are browsing, or any link on it, straight to StreamNest.",
+        );
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui::chip(ui, "LOCAL BRIDGE", &format!("127.0.0.1:{}", bridge::port()));
+            ui::chip(ui, "BROWSERS", "Chromium + Firefox");
+        });
+        ui.add_space(8.0);
+        if browsers.is_empty() {
+            ui::muted(
+                ui,
+                "No supported browser detected yet. Re-run Detect & fix automatically.",
+            );
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for browser in &browsers {
+                    ui::chip(ui, &browser.label, &browser.location);
+                }
+            });
+        }
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui::secondary_button(ui, "Open Chromium folder", true) {
+                open_chromium = true;
+            }
+            if ui::secondary_button(ui, "Open Firefox folder", true) {
+                open_firefox = true;
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "Chromium: chrome://extensions (or edge://, brave://, vivaldi://, opera://extensions) \
+                 → Developer mode → Load unpacked → chromium folder.",
+            )
+            .size(11.0)
+            .color(theme::text_muted(dark)),
+        );
+        ui.label(
+            RichText::new(
+                "Firefox: about:debugging#/runtime/this-firefox → Load Temporary Add-on → \
+                 firefox/manifest.json.",
+            )
+            .size(11.0)
+            .color(theme::text_muted(dark)),
+        );
+        ui::muted(
+            ui,
+            "Both folders ship with the app and are copied to the local state directory on startup.",
+        );
+    });
+
+    if open_chromium {
+        app.open_extension_folder(false);
+    } else if open_firefox {
+        app.open_extension_folder(true);
+    }
 }
 
 fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
@@ -256,38 +512,6 @@ fn checkboxes_and_subs(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
 
 fn cookies_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
     let mut changed = false;
-
-    ui.horizontal_wrapped(|ui| {
-        ui::labeled_width(ui, "Cookies from browser", 170.0, |ui| {
-            let selected = if app.state.settings.cookies_from_browser.is_empty() {
-                "None".to_string()
-            } else {
-                app.state.settings.cookies_from_browser.clone()
-            };
-            egui::ComboBox::from_id_salt("cookies-browser")
-                .selected_text(selected)
-                .width(150.0)
-                .show_ui(ui, |ui| {
-                    changed |= ui
-                        .selectable_value(
-                            &mut app.state.settings.cookies_from_browser,
-                            String::new(),
-                            "None",
-                        )
-                        .changed();
-                    for browser in ["chrome", "firefox", "edge", "safari", "opera", "brave"] {
-                        changed |= ui
-                            .selectable_value(
-                                &mut app.state.settings.cookies_from_browser,
-                                browser.to_string(),
-                                browser,
-                            )
-                            .changed();
-                    }
-                });
-        });
-    });
-
     changed |= text_row(
         ui,
         "Cookies file",
@@ -300,7 +524,6 @@ fn cookies_section(app: &mut StreamNestApp, ui: &mut egui::Ui) -> bool {
         "e.g. socks5://127.0.0.1:1080",
         &mut app.text.proxy,
     );
-
     changed
 }
 

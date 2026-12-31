@@ -7,14 +7,16 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText};
 
+use crate::services::bridge;
 use crate::services::downloader::{DownloadEvent, DownloaderService};
 use crate::services::ffmpeg::{self, FfmpegInfo, InstallStep};
 use crate::services::format_extractor::{
     FormatExtractor, MediaInfo, PlaylistEntry, PlaylistInfo, QualityOption,
 };
+use crate::services::runtime::{Environment, SetupReport};
 use crate::services::thumbnail::ThumbnailData;
 use crate::services::ytdlp::YtDlp;
-use crate::state::{AppState, HistoryEntry, ThemeMode};
+use crate::state::{AppState, DownloadContext, HistoryEntry, ThemeMode};
 use crate::theme;
 use crate::ui;
 use crate::utils::history_store::HistoryStore;
@@ -70,6 +72,8 @@ pub enum AppEvent {
     FfmpegFinished(Result<String, String>),
     YtdlpVersion(Option<String>),
     YtdlpUpdated(Result<String, String>),
+    AutoSetup(SetupReport),
+    Extension(bridge::ExtensionRequest),
 }
 
 pub struct MediaUi {
@@ -232,10 +236,28 @@ pub struct FolderPicker {
     pub error: Option<String>,
 }
 
+/// Status of the automatic environment setup ("ready to use" bootstrap).
+#[derive(Clone, Debug, Default)]
+pub struct SetupState {
+    pub running: bool,
+    pub status: String,
+    pub actions: Vec<String>,
+    pub errors: Vec<String>,
+    pub retry: Option<DownloadContext>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResultDialog {
+    pub title: String,
+    pub message: String,
+    /// When set, the dialog offers "Fix automatically" and "Open settings" for this context.
+    pub fix_for: Option<DownloadContext>,
+}
+
 pub struct ViewState {
     pub show_welcome: bool,
     pub tab: Tab,
-    pub result_dialog: Option<(String, String)>,
+    pub result_dialog: Option<ResultDialog>,
     pub history_details: Option<HistoryEntry>,
     pub confirm_erase: bool,
     pub log_window: Option<LogKind>,
@@ -289,6 +311,8 @@ pub struct StreamNestApp {
     pub splash_done: bool,
     pub logo: Option<egui::TextureHandle>,
     pub thumbnail: ThumbnailPreview,
+    pub environment: Environment,
+    pub setup: SetupState,
 }
 
 impl StreamNestApp {
@@ -349,7 +373,7 @@ impl StreamNestApp {
 
         let (downloader, download_rx) = DownloaderService::new(ytdlp.clone(), ffmpeg_dir);
 
-        Self {
+        let mut app = Self {
             state,
             view: ViewState::new(),
             text,
@@ -389,7 +413,26 @@ impl StreamNestApp {
             splash_done: false,
             logo,
             thumbnail: ThumbnailPreview::new(),
+            environment: Environment::default(),
+            setup: SetupState::default(),
+        };
+
+        // Ship the companion extension with the app and accept links from major browsers.
+        bridge::install_files();
+        let (bridge_tx, bridge_rx) = channel();
+        bridge::start(bridge_tx);
+        {
+            let tx = app.tx.clone();
+            std::thread::spawn(move || {
+                while let Ok(request) = bridge_rx.recv() {
+                    if tx.send(AppEvent::Extension(request)).is_err() {
+                        break;
+                    }
+                }
+            });
         }
+        app.start_auto_setup();
+        app
     }
 
     fn dark_mode(&self, _ctx: &egui::Context) -> bool {
@@ -517,6 +560,8 @@ impl StreamNestApp {
                     }
                     self.save_settings();
                 }
+                AppEvent::AutoSetup(report) => self.handle_auto_setup(report),
+                AppEvent::Extension(request) => self.handle_extension_request(request),
             }
             ctx.request_repaint();
         }

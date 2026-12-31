@@ -229,6 +229,9 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 - `main.rs` embeds `assets/icon-256.png` as `egui::IconData` and sets `with_app_id("streamnest")`, matching
   `StartupWMClass` in the desktop entry so docks and alt-tab show the StreamNest icon.
 - Toasts are an anchored `Area` with 3.2 s expiry.
+- `services/runtime.rs` detects/installs JS runtimes, keeps yt-dlp current and detects supported
+  browsers; `services/bridge.rs` accepts links from the bundled Chromium/Firefox extension over a
+  loopback-only HTTP endpoint. Both feed `AppEvent`s handled by `pump_events`.
 
 ---
 
@@ -266,6 +269,7 @@ display, network, yt-dlp or ffmpeg.
 | --- | --- | --- |
 | `.AppImage` | `packaging/build_appimage.sh` + `appimagetool` | single portable file, `AppRun` launcher, desktop entry, hicolor icon |
 | `.deb` | `packaging/build_deb.sh` + `dpkg-deb` | `/usr/bin/streamnest`, desktop entry, icons, copyright |
+| Extension zips | `.github/workflows/release.yml` (extension job) | `streamnest-extension-chromium.zip` / `streamnest-extension-firefox.zip` |
 | `.rpm` | `packaging/streamnest.spec` + `rpmbuild` | same layout under `/usr` |
 | `.msi` | `packaging/wix/main.wxs` + WiX (`candle`/`light`) | `%ProgramFiles%\StreamNest\streamnest.exe`, Start-menu shortcut, ARP entry |
 
