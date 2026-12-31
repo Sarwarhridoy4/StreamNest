@@ -305,6 +305,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
         .max(value_galley.size().x)
         .min(ui.available_width().max(96.0))
         + padding.x * 2.0;
+    let label_height = label_galley.size().y + 2.0;
     let height = label_galley.size().y + value_galley.size().y + padding.y * 2.0 + 2.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     painter.rect_filled(rect, egui::CornerRadius::same(10), theme::chip_bg(dark));
@@ -316,7 +317,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, value: &str) {
     );
     painter.galley(rect.min + padding, label_galley, theme::text_muted(dark));
     painter.galley(
-        rect.min + padding + egui::vec2(0.0, label_galley.size().y + 2.0),
+        rect.min + padding + egui::vec2(0.0, label_height),
         value_galley,
         theme::text_primary(dark),
     );
