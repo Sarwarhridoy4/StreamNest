@@ -119,10 +119,12 @@ fn preview_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         let width = ui.available_width();
         if width >= 640.0 {
             let image_width = (width * 0.46).min(420.0);
+            let image_height = (image_width * 9.0 / 16.0).max(120.0);
+            let detail_width = (width - image_width - 10.0).max(160.0);
             ui.horizontal(|ui| {
                 draw_thumbnail(app, ui, image_width);
                 ui.add_space(10.0);
-                ui.vertical(|ui| {
+                ui.allocate_ui(egui::vec2(detail_width, image_height), |ui| {
                     preview_details(app, ui);
                 });
             });
@@ -238,7 +240,7 @@ fn options_card(app: &mut StreamNestApp, ui: &mut egui::Ui) {
             .unwrap_or_else(|| "Best".to_string());
 
         ui.horizontal_wrapped(|ui| {
-            ui::labeled(ui, "Quality", |ui| {
+            ui::labeled_width(ui, "Quality", 212.0, |ui| {
                 egui::ComboBox::from_id_salt("single-quality")
                     .selected_text(selected_label)
                     .width(200.0)

@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.3.1] - 2026-12-31
+
+### Fixed — UI responsiveness
+- Wrapping rows no longer squeeze nested frames, labels and chips into vertical strips of single letters.
+  The root cause was `horizontal_wrapped` handing the leftover sliver of a row to a container whose
+  natural width was unknown; cards/chips/fields now have exact, measured footprints.
+- New `ui::responsive_columns` and `ui::flow_rows` helpers compute equal-width columns from the available
+  width; `ui::chip`, `ui::tag` and `ui::labeled_width` allocate exact sizes so they wrap as units.
+- **Welcome** feature cards and **About** feature pills/link cards reflow to 3, 2 or 1 column(s) as the
+  window narrows; long chip values are truncated instead of stretching a card.
+- Header brand block has a fixed footprint and the theme/Home actions drop to their own row on narrow
+  windows; the version text in the bottom nav hides when space is tight.
+- Settings, single and playlist labeled controls use exact widths; playlist index fields and checkboxes
+  sit on separate rows; the preview's detail column gets an explicit width.
+
+### Fixed — dock / window icon
+- `eframe` now sets `ViewportBuilder::with_icon` from the embedded 256 px PNG, so the OS dock, taskbar
+  and alt-tab switcher show StreamNest instead of the generic fallback icon. `with_app_id("streamnest")`
+  matches the `.desktop` entry's `StartupWMClass`.
+- Regenerated the icon set (64/128/256/512 PNG + multi-size `.ico`) as a rounded red play badge with an
+  opaque white triangle, matching the YouTube-inspired theme. The old transparent triangle cutout
+  disappeared against dark dock backgrounds.
+
+### Tests
+- Three new unit tests cover responsive column math and chip text truncation (56 tests total).
+
 ## [3.3.0] - 2026-12-31
 
 ### Added — thumbnail previews and download options

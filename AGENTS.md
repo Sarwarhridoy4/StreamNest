@@ -9,7 +9,7 @@ guided FFmpeg installation, Fernet-encrypted history/settings, and System/Dark/L
 
 **Author:** Sarwar Hossain (Sarwarhridoy4)
 **Repo:** https://github.com/Sarwarhridoy4/StreamNest
-**Current version:** 3.3.0
+**Current version:** 3.3.1
 **MSRV:** Rust 1.88
 
 The project is **100% Rust**: no Python code, no Python interpreter dependency, no interpreter-based
