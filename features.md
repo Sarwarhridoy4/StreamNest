@@ -1,6 +1,6 @@
 # StreamNest features
 
-Status of yt-dlp capabilities in the pure-Rust implementation (v3.4.3).
+Status of yt-dlp capabilities in the pure-Rust implementation (v3.4.4).
 ✅ implemented · ⬜ planned
 
 ## Downloads
@@ -11,7 +11,7 @@ Status of yt-dlp capabilities in the pure-Rust implementation (v3.4.3).
 | Audio extraction to MP3 | `--extract-audio --audio-format mp3 --audio-quality 192K` | `services/downloader.rs` | ✅ |
 | Quality selection | `-f bestvideo[height<=N]+bestaudio` | `format_extractor.rs` | ✅ |
 | Metadata embedding | `--embed-metadata` | `services/downloader.rs` | ✅ |
-| Retries / resume / safe filenames | `--retries 5 --continue --restrict-filenames --windows-filenames --trim-filenames 120` | `services/downloader.rs` | ✅ |
+| Retries / resume / Unicode-safe filenames | `--retries 5 --continue --windows-filenames --trim-filenames 120` (no `--restrict-filenames`) | `services/downloader.rs` | ✅ |
 | Sequential queue | internal | `services/downloader.rs` | ✅ |
 | Cancel running job + clear queue | process kill | `services/downloader.rs` | ✅ |
 

@@ -231,6 +231,8 @@ pub struct AppState {
     pub eta_text: String,
     pub estimated_size_text: String,
     pub media_title: String,
+    /// Extractor id for the loaded media; fallback when a title yields no usable file name.
+    pub media_id: String,
     pub thumbnail_url: String,
     pub media_uploader: String,
     pub media_duration: Option<u64>,
@@ -257,6 +259,7 @@ impl AppState {
             eta_text: String::new(),
             estimated_size_text: String::new(),
             media_title: String::new(),
+            media_id: String::new(),
             thumbnail_url: String::new(),
             media_uploader: String::new(),
             media_duration: None,

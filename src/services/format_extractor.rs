@@ -46,6 +46,8 @@ pub struct MediaInfo {
     /// Non-fatal warning (e.g. browser cookies had to be skipped).
     pub notice: Option<String>,
     pub title: String,
+    /// Extractor id, used as a fallback when the title cannot form a usable file name.
+    pub id: String,
     pub thumbnail: String,
     pub uploader: String,
     pub duration: Option<u64>,
@@ -170,6 +172,10 @@ impl FormatExtractor {
                 .filter(|value| !value.is_empty())
                 .or_else(|| string_field(source, "title"))
                 .unwrap_or_else(|| "Untitled".to_string()),
+            id: string_field(source, "id")
+                .filter(|value| !value.is_empty())
+                .or_else(|| string_field(&info, "id"))
+                .unwrap_or_default(),
             thumbnail: string_field(source, "thumbnail")
                 .filter(|value| !value.is_empty())
                 .or_else(|| string_field(&info, "thumbnail"))

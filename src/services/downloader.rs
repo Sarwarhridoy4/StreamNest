@@ -12,12 +12,17 @@ use crate::services::runtime;
 use crate::services::ytdlp::YtDlp;
 use crate::state::{DownloadContext, DownloadMode};
 use crate::utils::file_manager::{is_download_size_allowed, MAX_DOWNLOAD_SIZE};
+use crate::utils::filenames;
 
 /// Official output-template syntax: the media **title** is the file name, with `id` as an
-/// alternate field and a literal default so it never collapses to `_.mp4`. `%(title)s` is
-/// sanitized and trimmed by `--restrict-filenames` / `--trim-filenames 120`; no `[id]` suffix is
+/// alternate field and a literal default so it never collapses to `_.mp4`. `--windows-filenames`
+/// and `--trim-filenames 120` sanitize it while **keeping Unicode scripts**; `--restrict-filenames`
+/// is deliberately NOT used (it turns a Bengali/Arabic/CJK title into `_`). No `[id]` suffix is
 /// appended, so `Save thumbnail` can use exactly the same stem.
 pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).120s.%(ext)s";
+/// Playlist items get an official `%(autonumber)s` guard so repeated titles never collide.
+pub const PLAYLIST_OUTPUT_TEMPLATE: &str =
+    "%(title,id|streamnest-video).120s-%(autonumber)s.%(ext)s";
 pub const DOWNLOAD_TEMPLATE: &str = "download:STREAMNEST-DL|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s|%(info.filename)s";
 pub const POSTPROCESS_TEMPLATE: &str = "postprocess:STREAMNEST-PP|%(progress.status)s";
 
@@ -126,6 +131,8 @@ pub struct DownloadRequest {
     pub no_overwrites: bool,
     pub force_overwrites: bool,
     pub no_part: bool,
+    /// Unicode-safe title stem resolved from the loaded metadata (single downloads only).
+    pub output_stem: Option<String>,
 }
 
 impl Default for DownloadRequest {
@@ -175,6 +182,7 @@ impl Default for DownloadRequest {
             no_overwrites: false,
             force_overwrites: false,
             no_part: false,
+            output_stem: None,
         }
     }
 }
@@ -215,17 +223,28 @@ impl DownloadRequest {
         push_value(&mut args, "--progress-template", DOWNLOAD_TEMPLATE);
         push_value(&mut args, "--progress-template", POSTPROCESS_TEMPLATE);
 
-        let output_template = self
-            .save_dir
-            .join(OUTPUT_TEMPLATE)
-            .to_string_lossy()
-            .to_string();
+        // Single downloads with loaded metadata use the same Unicode-safe stem as
+        // `Save thumbnail`, made unique against existing files. Playlists keep yt-dlp's
+        // template (each item has its own title) plus an official autonumber guard.
+        let template = if self.mode == DownloadMode::Playlist {
+            PLAYLIST_OUTPUT_TEMPLATE.to_string()
+        } else if let Some(stem) = self
+            .output_stem
+            .as_deref()
+            .map(str::trim)
+            .filter(|stem| !stem.is_empty())
+        {
+            format!("{}.%(ext)s", filenames::unique_stem(&self.save_dir, stem))
+        } else {
+            OUTPUT_TEMPLATE.to_string()
+        };
+        let output_template = self.save_dir.join(&template).to_string_lossy().to_string();
         push_value(&mut args, "--output", &output_template);
         push_value(&mut args, "--output-na-placeholder", "streamnest");
 
         push_value(&mut args, "--retries", "5");
         push_flag(&mut args, "--continue");
-        push_flag(&mut args, "--restrict-filenames");
+        // Unicode titles must stay readable; --windows-filenames only replaces reserved chars.
         push_flag(&mut args, "--windows-filenames");
         push_value(&mut args, "--trim-filenames", "120");
 
@@ -273,6 +292,8 @@ impl DownloadRequest {
         }
 
         if self.mode == DownloadMode::Playlist {
+            // %(autonumber)s appends 1, 2, 3 ... instead of a zero-padded 00001.
+            push_value(&mut args, "--autonumber-size", "1");
             push_opt(
                 &mut args,
                 "--playlist-items",
@@ -923,6 +944,9 @@ mod tests {
             .expect("output template");
         assert!(!template.contains("[%(id)s]"));
         assert!(template.contains(".120s"));
+        assert!(args.contains(&"--windows-filenames".to_string()));
+        // Restricted filenames would reduce a Bengali/Arabic/CJK title to "_".
+        assert!(!args.contains(&"--restrict-filenames".to_string()));
         assert!(has_pair(&args, "--trim-filenames", "120"));
         assert!(has_pair(&args, "--output-na-placeholder", "streamnest"));
         assert!(args.contains(&"--no-cookies-from-browser".to_string()));
@@ -1114,5 +1138,38 @@ mod tests {
             parse_progress_line("STREAMNEST-DL|downloading|500|1000|NA|NA|NA|50%|NA").unwrap(),
         );
         assert!(second.speed.unwrap_or(0.0) > 0.0);
+    }
+
+    #[test]
+    fn unicode_title_stem_is_used_as_the_output_name() {
+        let dir = std::env::temp_dir().join(format!("streamnest-args-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut request = base_request(DownloadMode::Video);
+        request.save_dir = dir.clone();
+        request.output_stem = Some("আর কোনো ছাড় নয়".to_string());
+        let args = request.build_args(None);
+        let expected = format!("{}/আর কোনো ছাড় নয়.%(ext)s", dir.display());
+        assert!(has_pair(&args, "--output", &expected));
+        assert!(!args.iter().any(|arg| arg.contains("--restrict-filenames")));
+
+        std::fs::write(dir.join("আর কোনো ছাড় নয়.mp4"), b"video").unwrap();
+        let args = request.build_args(None);
+        let expected = format!("{}/আর কোনো ছাড় নয়-2.%(ext)s", dir.display());
+        assert!(has_pair(&args, "--output", &expected));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn playlists_get_the_official_autonumber_collision_guard() {
+        let mut request = base_request(DownloadMode::Playlist);
+        request.output_stem = Some("Ignored for playlists".to_string());
+        let args = request.build_args(None);
+        assert!(has_pair(&args, "--autonumber-size", "1"));
+        assert!(has_pair(
+            &args,
+            "--output",
+            &format!("/tmp/downloads/{PLAYLIST_OUTPUT_TEMPLATE}")
+        ));
     }
 }

@@ -223,6 +223,9 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 
 - Palette: YouTube red `#ff0033` primary, dark background `#0f0f0f`, cards `#1b1b1b`, surfaces `#272727`, light `#f9f9f9`.
 - The preview card renders a rounded 16:9 texture with a duration badge; the header uses a red play badge.
+- `theme::install_fonts` embeds `assets/Inter-Regular.ttf` through `egui::FontInsert` with
+  `FontPriority::Highest`, so Inter is the primary proportional font while egui's built-in fonts
+  and the native system-font provider stay as fallbacks for non-Latin scripts (e.g. Bengali).
 - `theme::apply` builds `egui::Visuals` once per theme change; cards use `theme::card_frame`.
 - Responsive surfaces use `ui::responsive_columns` / `ui::flow_rows` plus exact-width `ui::chip`, `ui::tag`
   and `ui::labeled_width`; wrapping rows never squeeze nested containers into letter-wide slivers.

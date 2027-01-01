@@ -109,6 +109,22 @@ pub fn success_or_error(is_error: bool) -> Color32 {
     }
 }
 
+/// Installs the bundled Inter typeface as the primary proportional font.
+///
+/// `FontPriority::Highest` keeps Inter ahead of egui's built-in fonts and the native system-font
+/// provider, while those remain as fallbacks for scripts Inter does not cover (e.g. Bengali).
+/// The static Inter 400 Regular TTF is SIL OFL 1.1; see `assets/Inter-OFL.txt`.
+pub fn install_fonts(ctx: &egui::Context) {
+    ctx.add_font(egui::FontInsert::new(
+        "Inter",
+        egui::FontData::from_static(include_bytes!("../assets/Inter-Regular.ttf")),
+        vec![egui::InsertFontFamily {
+            family: egui::FontFamily::Proportional,
+            priority: egui::FontPriority::Highest,
+        }],
+    ));
+}
+
 /// Applies the app palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, dark: bool) {
     let theme = if dark {
