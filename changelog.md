@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.4] - 2027-01-01
+
+### Added — Inter typeface
+- Bundled **Inter** (400 Regular TTF, SIL OFL 1.1; `assets/Inter-Regular.ttf`,
+  `assets/Inter-OFL.txt`) and installed it with `egui::FontInsert` at
+  `FontPriority::Highest` for the proportional family. egui's built-in fonts and the native
+  system-font provider remain fallbacks, so Bengali and other non-Latin scripts still render.
+
+### Fixed — Unicode-safe "Title as file name" (items 1, 2, 3)
+1. Dropped `--restrict-filenames`: yt-dlp 2026.12.12 turns a Bengali/Arabic/CJK title into `_`
+   in restricted mode. `--windows-filenames` replaces only reserved characters with full-width
+   equivalents and `--trim-filenames 120` still bounds the length, so titles stay readable.
+2. Added collision-safe naming in `utils/filenames.rs`: a Unicode-safe `title_stem` (falls back to
+   the extractor `id` or `streamnest-video` when the title is unusable) and `unique_stem`, which
+   appends `-2`, `-3`, ... when `<stem>.<ext>` already exists. `MediaInfo.id`, `AppState.media_id`
+   and `DownloadRequest.output_stem` carry the metadata to the download args. Playlists use the
+   official `%(autonumber)s` template field with `--autonumber-size 1` so repeated titles cannot
+   collide.
+3. `Save thumbnail` now uses the same stem helper, so `Clip.mp4` and `Clip.jpg` sit next to each
+   other under the title instead of using two different sanitizers.
+
+### Tests
+- New unit tests: Unicode/id fallback stems, 120-character cap, stem collision suffixes,
+  Unicode `--output` args, collision retry args, and the playlist autonumber guard.
+- Verified with the real yt-dlp 2026.12.12: a Bengali-titled H.264/AAC MP4 downloads as
+  `আর কোনো ছাড় নয়.mp4` (the old `--restrict-filenames` path reduced it to `_`), and two
+  Unicode-titled URLs with the playlist guard produce `...-1.mp4` and `...-2.mp4`.
+
 ## [3.4.3] - 2026-12-31
 
 ### Fixed — PEP 668 system install and non-fatal keyring exit codes

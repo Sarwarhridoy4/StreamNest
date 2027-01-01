@@ -323,6 +323,8 @@ pub struct StreamNestApp {
 
 impl StreamNestApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // Install Inter before any text is laid out in the first frame.
+        theme::install_fonts(&cc.egui_ctx);
         let ytdlp = YtDlp::locate();
         let ffmpeg_info: FfmpegInfo = ffmpeg::detect();
         let ffmpeg_dir = ffmpeg_info

@@ -21,7 +21,8 @@ use crate::theme;
 use crate::utils::file_manager::{
     ensure_download_directory, format_eta, format_speed, resolve_download_directory,
 };
-use crate::utils::validators::{is_valid_url, sanitize_filename_component};
+use crate::utils::filenames;
+use crate::utils::validators::is_valid_url;
 
 /// True when recent yt-dlp log lines report an actual cookie/keyring error or warning.
 fn cookie_failure_in_log(lines: &[String]) -> bool {
@@ -82,6 +83,7 @@ impl StreamNestApp {
                     );
                 }
                 self.state.media_title = info.title;
+                self.state.media_id = info.id;
                 self.state.thumbnail_url = info.thumbnail;
                 self.state.media_uploader = info.uploader;
                 self.state.media_duration = info.duration;
@@ -110,6 +112,7 @@ impl StreamNestApp {
     /// Clears metadata when the URL changes so a stale preview is never shown.
     pub fn reset_media_preview(&mut self) {
         self.state.media_title.clear();
+        self.state.media_id.clear();
         self.state.thumbnail_url.clear();
         self.state.media_uploader.clear();
         self.state.media_duration = None;
@@ -148,32 +151,16 @@ impl StreamNestApp {
         };
 
         let directory = ensure_download_directory(Some(self.state.save_directory.as_str()));
-        let title = if self.state.media_title.is_empty() {
-            "streamnest-thumbnail".to_string()
+        // Same Unicode-safe stem as the download's `--output`: the thumbnail sits next to the
+        // video under the title, with the media id as fallback for unusable titles.
+        let fallback = if self.state.media_id.is_empty() {
+            "streamnest-thumbnail"
         } else {
-            self.state.media_title.clone()
+            self.state.media_id.as_str()
         };
-        // Match `OUTPUT_TEMPLATE`: the media title (up to yt-dlp's --trim-filenames limit) is
-        // the file name, so the saved thumbnail sits next to the video under the same stem.
-        let stem: String = sanitize_filename_component(&title)
-            .chars()
-            .take(120)
-            .collect();
+        let stem = filenames::title_stem(&self.state.media_title, Some(fallback));
         let extension = thumbnail::extension(&bytes);
-
-        let mut target = directory.join(format!("{stem}.{extension}"));
-        for suffix in 1..100 {
-            if !target.exists() {
-                break;
-            }
-            target = directory.join(format!("{stem}-{suffix}.{extension}"));
-        }
-        if target.exists() {
-            let message = "Could not save thumbnail: no free filename was found.".to_string();
-            self.set_status(message.clone());
-            self.show_toast(message, theme::ERROR);
-            return;
-        }
+        let target = directory.join(format!("{stem}.{extension}"));
 
         match std::fs::write(&target, &bytes) {
             Ok(()) => {
@@ -349,6 +336,9 @@ impl StreamNestApp {
             no_overwrites: settings.no_overwrites,
             force_overwrites: settings.force_overwrites,
             no_part: settings.no_part,
+            output_stem: (!self.state.media_title.is_empty()).then(|| {
+                filenames::title_stem(&self.state.media_title, Some(self.state.media_id.as_str()))
+            }),
         }
     }
 

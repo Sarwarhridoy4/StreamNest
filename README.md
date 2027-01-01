@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.4.3
+- **Version:** 3.4.4
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -31,8 +31,8 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | Companion extension | Bundled Manifest V3 extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox; send the current page or right-click a link straight into the app |
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
-| UI | YouTube-inspired red/dark/light themes, rendered 16:9 thumbnail previews, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
-| Preview | Title (used as the file name), channel, platform and duration chips, duration badge, save/open thumbnail actions; long titles wrap so the buttons stay visible |
+| UI | Inter typeface (bundled, SIL OFL 1.1), YouTube-inspired red/dark/light themes, rendered 16:9 thumbnail previews, splash screen, welcome screen, tabbed layout, toast notifications, log windows |
+| Preview | Unicode-safe title (used as the file name), channel, platform and duration chips, duration badge, save/open thumbnail actions; long titles wrap so the buttons stay visible |
 
 ---
 
