@@ -48,6 +48,26 @@ preview to open the full-size capture.
 | Error dialog | [![Fix automatically dialog](screenshots/error-fix-automatically.png)](screenshots/error-fix-automatically.png) | **Download Error** with the real yt-dlp message, **OK**, **Open settings** and **Fix automatically** one-click repair. |
 | HTTP 403 hint | [![HTTP 403 hint dialog](screenshots/error-http-403-hint.png)](screenshots/error-http-403-hint.png) | Actionable hint for JavaScript-runtime / browser-cookie failures, plus recent downloads. |
 
+## Screen demo
+
+Full-size captures of every screen in the app. Click any preview (or its title) to open the
+original PNG in [`screenshots/`](screenshots).
+
+| [Home / Welcome](screenshots/Home.png) | [Single download](screenshots/Single.png) |
+| --- | --- |
+| <a href="screenshots/Home.png"><img src="screenshots/Home.png" width="420" alt="Welcome to StreamNest home screen"></a> | <a href="screenshots/Single.png"><img src="screenshots/Single.png" width="420" alt="Single download screen"></a> |
+| Splash/welcome screen, FFmpeg detection, feature list and **Open StreamNest**. | Save location, progress, speed/ETA, **Download** / **Cancel** / **yt-dlp log** and recent downloads. |
+
+| [Playlist](screenshots/Playlist.png) | [History](screenshots/History.png) |
+| --- | --- |
+| <a href="screenshots/Playlist.png"><img src="screenshots/Playlist.png" width="420" alt="Playlist downloader screen"></a> | <a href="screenshots/History.png"><img src="screenshots/History.png" width="420" alt="Download history screen"></a> |
+| Playlist URL, range expressions, quality and destination, sequential queue. | Encrypted local history with entry details and **Erase History**. |
+
+| [Settings](screenshots/Settings.png) | [About](screenshots/About.png) |
+| --- | --- |
+| <a href="screenshots/Settings.png"><img src="screenshots/Settings.png" width="420" alt="Settings screen"></a> | <a href="screenshots/About.png"><img src="screenshots/About.png" width="420" alt="About screen"></a> |
+| Quick setup, JS runtime/cookies options, official yt-dlp flag help and companion extension paths. | Version, feature chips, links and license/disclaimer. |
+
 ## Requirements
 
 | Dependency | Why |
