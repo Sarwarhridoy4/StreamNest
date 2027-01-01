@@ -34,7 +34,10 @@ All notable changes to this project are documented in this file.
   **Save thumbnail** and **Open image** off the screen. The detail column now has its own
   top-down layout and the title label wraps within it.
 - Added authentic screen captures under `screenshots/` and a screen preview list in `README.md`
-  for visual verification.
+  for visual verification, plus a six-screen **Screen demo** gallery (Home, Single, Playlist,
+  History, Settings, About).
+- Release asset replacement is now an explicit `workflow_dispatch` option instead of running on
+  every `arena/**` push, so documentation-only commits cannot touch a release.
 
 ### Tests
 - 4 new unit tests: yt-dlp shebang interpreter detection, system-install strategy ordering,
