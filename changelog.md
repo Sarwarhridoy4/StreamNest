@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed — "File name too long" on Unicode titles (`Errno 36`)
+- yt-dlp's `.120s` title precision and `--trim-filenames 120` count Unicode **characters**, while
+  ext4/APFS/NTFS allow only 255 **bytes** per path component. A 120-character Bengali title is
+  360 bytes, so yt-dlp could not create the `.m4a.part` resume file and exited with status 1.
+- `utils/filenames.rs` now caps stems by both characters (120) and UTF-8 bytes (180), truncating
+  on a char boundary and trimming trailing separators; `unique_stem()` includes its `-2`/`-3`
+  suffix in the byte budget. ASCII titles keep their full 120-character length, and the same
+  helper still drives `Save thumbnail`, so video and thumbnail stems continue to match.
+- Template-driven paths (playlists, downloads without loaded metadata) now use `.60s` and
+  `--trim-filenames 60`, the largest precision that stays under 255 bytes even with 4-byte glyphs
+  (60 × 4 = 240 plus extension, `.part` and autonumber). Explicit Rust-capped stems keep
+  `--trim-filenames 120` so they are never shortened by yt-dlp.
+- New tests cover Bengali/emoji byte caps, char-boundary-safe truncation, collision suffixes and
+  the 255-byte worst case for both templates. Verified with the real yt-dlp 2026.12.12 and a
+  200-character Bengali title: the old template produced a 298-byte name (303 bytes with `.part`),
+  while the new template produces 118 bytes (123 with `.part`); the playlist guard is 156 bytes
+  even with 4-byte emoji, and an explicit 180-byte Rust stem stays unchanged under the 120-char trim.
+
 ## [3.5.0] - 2027-01-02
 
 ### Fixed — deprecated bun warning
