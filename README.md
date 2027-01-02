@@ -263,7 +263,7 @@ cargo test
 CI runs the suite on **Linux, Windows and macOS** (Windows also builds the icon-bearing release
 binary).
 
-The suite contains 90 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+The suite contains over 100 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
 playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
 PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
 FFmpeg version parsing, password validation, encrypted-store round-trips, runtime version detection,

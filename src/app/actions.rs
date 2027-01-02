@@ -355,6 +355,9 @@ impl StreamNestApp {
             output_stem: (!self.state.media_title.is_empty()).then(|| {
                 filenames::title_stem(&self.state.media_title, Some(self.state.media_id.as_str()))
             }),
+            // Old Windows PATH installs reject the EJS-era flags; keep downloads working there
+            // exactly as the metadata extraction compatibility retry does.
+            supports_ejs_flags: runtime::supports_ejs_flags(&self.ytdlp_version),
         }
     }
 

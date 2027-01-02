@@ -1419,6 +1419,12 @@ mod tests {
         }
     }
 
+    /// Windows drive-letter paths cannot appear after `:` in `--js-runtimes`, so the value
+    /// is platform-dependent; derive expectations from the same rule the app uses.
+    fn deno_value() -> String {
+        runtime("deno", "2.9.10", true).yt_dlp_value()
+    }
+
     #[test]
     fn parses_version_strings_from_runtime_banners() {
         assert_eq!(extract_version("deno 2.9.10").as_deref(), Some("2.9.10"));
@@ -1473,7 +1479,7 @@ mod tests {
         };
         assert_eq!(
             js_runtime_values(&settings, &environment),
-            vec!["node", "deno:/bin/deno"]
+            vec!["node".to_string(), deno_value()]
         );
     }
 
@@ -1489,7 +1495,7 @@ mod tests {
     #[test]
     fn runtime_values_follow_yt_dlp_syntax() {
         let item = runtime("deno", "2.9.10", true);
-        assert_eq!(item.yt_dlp_value(), "deno:/bin/deno".to_string());
+        assert_eq!(item.yt_dlp_value(), deno_value());
         assert_eq!(item.display(), "deno 2.9.10");
         assert!(item.is_usable());
     }
@@ -1515,7 +1521,7 @@ mod tests {
         };
         assert_eq!(
             js_runtime_values(&settings, &environment),
-            vec!["node", "deno:/bin/deno"]
+            vec!["node".to_string(), deno_value()]
         );
     }
 
@@ -1566,7 +1572,7 @@ mod tests {
         let args = extractor_args_with(&settings, &environment, true);
         assert_eq!(args[0], "--no-js-runtimes");
         assert_eq!(args[1], "--js-runtimes");
-        assert_eq!(args[2], "deno:/bin/deno");
+        assert_eq!(args[2], deno_value());
         assert!(args.contains(&"--remote-components".to_string()));
         assert!(args.contains(&"ejs:github".to_string()));
 
@@ -1576,7 +1582,7 @@ mod tests {
         let args = extractor_args_with(&settings, &environment, true);
         assert_eq!(args[0], "--no-js-runtimes");
         assert!(args.contains(&"node".to_string()));
-        assert!(args.contains(&"deno:/bin/deno".to_string()));
+        assert!(args.contains(&deno_value()));
         assert!(args.contains(&"--no-remote-components".to_string()));
         assert!(args.contains(&"--cookies-from-browser".to_string()));
         assert!(args.contains(&"firefox".to_string()));

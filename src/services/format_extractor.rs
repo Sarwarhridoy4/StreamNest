@@ -105,6 +105,15 @@ impl FormatExtractor {
             Ok(info) => Ok(DumpOutcome { info, notice: None }),
             Err(message) if runtime::is_cookie_failure(&message) => self
                 .run_dump(url, extra, true, false)
+                .or_else(|retry_error| {
+                    // A legacy build can fail the normal cookies-free retry too, because
+                    // --no-cookies-from-browser only exists in newer yt-dlp releases.
+                    if is_unsupported_option(&retry_error) {
+                        self.run_dump(url, extra, true, true)
+                    } else {
+                        Err(retry_error)
+                    }
+                })
                 .map(|info| DumpOutcome {
                     info,
                     notice: Some(

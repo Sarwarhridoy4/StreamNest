@@ -21,8 +21,9 @@ All notable changes to this project are documented in this file.
   `--remote-components` and `--no-cookies-from-browser` (added in 2025.11.12), so
   `--dump-single-json` exited before returning any formats. `runtime::extractor_args_with()`
   gates those flags on `supports_ejs_flags(ytdlp_version)` (refreshed on the version event and
-  after every yt-dlp reload), and `FormatExtractor::dump_json()` retries with universally
-  supported flags when stderr contains "no such option" / "unrecognized arguments".
+  after every yt-dlp reload), `DownloadRequest` uses the same gate for its argv, and
+  `FormatExtractor::dump_json()` retries with universally supported flags when stderr contains
+  "no such option" / "unrecognized arguments" (also after a cookies-free retry).
 - Cookie failures still get the documented cookies-free retry; a compatibility notice is shown
   with "Install / update yt-dlp" guidance. `handle_formats()` now logs the real yt-dlp error and
   shows an actionable error dialog + hint instead of only a generic toast.
@@ -33,7 +34,9 @@ All notable changes to this project are documented in this file.
   alongside the existing Linux quality/build jobs and the multi-OS release packages.
 - Local/offline harness: 66 tests green (platform, ytdlp, runtime, format extractor, downloader,
   filenames), clippy `-D warnings`, rustfmt; real yt-dlp 2026.12.12 downloaded a Bengali-titled
-  H.264/AAC MP4 with the generated args; fake legacy/cookie-failing yt-dlp verified both retry paths.
+  H.264/AAC MP4 with the generated args; fake legacy/cookie-failing yt-dlp verified the
+  compatibility, cookies-free and combined retry paths. Seven previously Unix-only test
+  expectations now build paths/runtime values with the platform's own rules.
 
 ## [3.6.0] - 2027-01-02
 

@@ -140,6 +140,9 @@ pub struct DownloadRequest {
     pub no_part: bool,
     /// Unicode-safe title stem resolved from the loaded metadata (single downloads only).
     pub output_stem: Option<String>,
+    /// False for yt-dlp builds older than 2025.11.12 (common on Windows PATH installs), which
+    /// reject `--js-runtimes`, `--remote-components` and `--no-cookies-from-browser`.
+    pub supports_ejs_flags: bool,
 }
 
 impl Default for DownloadRequest {
@@ -190,6 +193,7 @@ impl Default for DownloadRequest {
             force_overwrites: false,
             no_part: false,
             output_stem: None,
+            supports_ejs_flags: true,
         }
     }
 }
@@ -285,9 +289,11 @@ impl DownloadRequest {
 
         // Official flags: a normalised BROWSER[+KEYRING][:PROFILE][::CONTAINER] value, or an
         // explicit --no-cookies-from-browser / --no-cookies when no source is configured.
+        // Legacy builds only understand --no-cookies (and --cookies-from-browser itself).
         match trimmed_option(&self.cookies_from_browser) {
             Some(value) => push_value(&mut args, "--cookies-from-browser", value),
-            None => push_flag(&mut args, "--no-cookies-from-browser"),
+            None if self.supports_ejs_flags => push_flag(&mut args, "--no-cookies-from-browser"),
+            None => {}
         }
         match trimmed_option(&self.cookies_file) {
             Some(value) => push_value(&mut args, "--cookies", value),
@@ -352,16 +358,20 @@ impl DownloadRequest {
         );
         // Official docs: --js-runtimes RUNTIME[:PATH] is repeatable, and --no-js-runtimes
         // must come first so a detected lower-priority runtime is actually used.
-        let runtimes = runtime::split_runtime_values(self.js_runtimes.as_deref().unwrap_or(""));
-        if !runtimes.is_empty() {
-            push_flag(&mut args, "--no-js-runtimes");
-            for value in runtimes {
-                push_value(&mut args, "--js-runtimes", &value);
+        if self.supports_ejs_flags {
+            let runtimes = runtime::split_runtime_values(self.js_runtimes.as_deref().unwrap_or(""));
+            if !runtimes.is_empty() {
+                push_flag(&mut args, "--no-js-runtimes");
+                for value in runtimes {
+                    push_value(&mut args, "--js-runtimes", &value);
+                }
             }
-        }
-        // The EJS wiki: non-bundled yt-dlp installs need --remote-components ejs:github.
-        for arg in runtime::remote_component_args(self.remote_components.as_deref().unwrap_or("")) {
-            args.push(arg);
+            // The EJS wiki: non-bundled yt-dlp installs need --remote-components ejs:github.
+            for arg in
+                runtime::remote_component_args(self.remote_components.as_deref().unwrap_or(""))
+            {
+                args.push(arg);
+            }
         }
         push_opt(&mut args, "--user-agent", trimmed_option(&self.user_agent));
         push_opt(&mut args, "--referer", trimmed_option(&self.referer));
@@ -925,6 +935,12 @@ mod tests {
             .any(|pair| pair[0] == flag && pair[1] == value)
     }
 
+    /// Path separators differ between Windows and Unix; build expectations the same way
+    /// `build_args` does so these tests validate arguments on every platform.
+    fn output_in(dir: &Path, template: &str) -> String {
+        dir.join(template).to_string_lossy().to_string()
+    }
+
     #[test]
     fn builds_video_arguments() {
         let args = base_request(DownloadMode::Video).build_args(Some(Path::new("/usr/bin")));
@@ -946,7 +962,7 @@ mod tests {
         assert!(has_pair(
             &args,
             "--output",
-            "/tmp/downloads/%(title,id|streamnest-video).60s.%(ext)s"
+            &output_in(&PathBuf::from("/tmp/downloads"), OUTPUT_TEMPLATE)
         ));
         // "Use Title as file name": no [%(id)s] suffix. The template precision matches the
         // trim so a long Unicode title never exceeds the filesystem's byte limit.
@@ -1029,6 +1045,40 @@ mod tests {
         assert!(has_pair(&args, "--format", "bestaudio/best"));
         assert!(args.contains(&"--embed-thumbnail".to_string()));
         assert!(!args.contains(&"--merge-output-format".to_string()));
+    }
+
+    #[test]
+    fn legacy_ytdlp_requests_only_use_supported_flags() {
+        let mut request = base_request(DownloadMode::Video);
+        request.supports_ejs_flags = false;
+        request.js_runtimes = Some("deno:/bin/deno".to_string());
+        request.remote_components = Some("ejs:github".to_string());
+        request.subtitles = true;
+        request.thumbnails = true;
+        let args = request.build_args(None);
+        for unsupported in [
+            "--no-js-runtimes",
+            "--js-runtimes",
+            "--remote-components",
+            "--no-remote-components",
+            "--no-cookies-from-browser",
+        ] {
+            assert!(
+                !args.iter().any(|arg| arg == unsupported),
+                "legacy build would reject {unsupported}"
+            );
+        }
+        // Downloads still work: title-based output, cookies disabled and all classic features.
+        assert!(has_pair(
+            &args,
+            "--output",
+            &output_in(&PathBuf::from("/tmp/downloads"), OUTPUT_TEMPLATE)
+        ));
+        assert!(args.contains(&"--no-cookies".to_string()));
+        assert!(args.contains(&"--windows-filenames".to_string()));
+        assert!(args.contains(&"--write-subs".to_string()));
+        assert!(args.contains(&"--write-thumbnail".to_string()));
+        assert!(has_pair(&args, "--format", "bestvideo*+bestaudio/best"));
     }
 
     #[test]
@@ -1162,7 +1212,7 @@ mod tests {
         request.save_dir = dir.clone();
         request.output_stem = Some("আর কোনো ছাড় নয়".to_string());
         let args = request.build_args(None);
-        let expected = format!("{}/আর কোনো ছাড় নয়.%(ext)s", dir.display());
+        let expected = output_in(&dir, "আর কোনো ছাড় নয়.%(ext)s");
         assert!(has_pair(&args, "--output", &expected));
         assert!(!args.iter().any(|arg| arg.contains("--restrict-filenames")));
         // Explicit stems are byte-capped in Rust; the 120-char trim must not shorten them.
@@ -1170,7 +1220,7 @@ mod tests {
 
         std::fs::write(dir.join("আর কোনো ছাড় নয়.mp4"), b"video").unwrap();
         let args = request.build_args(None);
-        let expected = format!("{}/আর কোনো ছাড় নয়-2.%(ext)s", dir.display());
+        let expected = output_in(&dir, "আর কোনো ছাড় নয়-2.%(ext)s");
         assert!(has_pair(&args, "--output", &expected));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1184,7 +1234,7 @@ mod tests {
         assert!(has_pair(
             &args,
             "--output",
-            &format!("/tmp/downloads/{PLAYLIST_OUTPUT_TEMPLATE}")
+            &output_in(&PathBuf::from("/tmp/downloads"), PLAYLIST_OUTPUT_TEMPLATE)
         ));
         assert!(has_pair(&args, "--trim-filenames", TEMPLATE_TITLE_CHARS));
     }
