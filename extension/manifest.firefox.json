@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "StreamNest Companion",
   "short_name": "StreamNest",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Send the page or link you are viewing to the StreamNest desktop downloader.",
   "homepage_url": "https://github.com/Sarwarhridoy4/StreamNest",
   "browser_specific_settings": {

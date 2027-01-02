@@ -21,7 +21,7 @@
 //!   documented `+basictext` keyring or `--no-cookies-from-browser` / `--no-cookies` fallback.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::platform;
@@ -385,7 +385,7 @@ fn secretstorage_python() -> Option<PathBuf> {
 fn python_has_secretstorage() -> bool {
     secretstorage_python()
         .map(|python| {
-            Command::new(python)
+            platform::command(python)
                 .args(["-c", "import secretstorage"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -501,7 +501,7 @@ fn command_output(
     let Some((program, args)) = parts.split_first() else {
         return Err("empty install command".to_string());
     };
-    let mut command = Command::new(program);
+    let mut command = platform::command(program);
     command
         .args(args)
         .stdout(Stdio::piped())
@@ -548,7 +548,7 @@ pub fn secretstorage_needs_password() -> bool {
     if secretstorage_python().is_none() || platform::which("sudo").is_none() {
         return false;
     }
-    match Command::new("sudo")
+    match platform::command("sudo")
         .args(["-n", "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -710,8 +710,14 @@ pub fn cookie_setup(settings: &Settings) -> CookieSetup {
 /// Official cookie flags shared by metadata dumps. `--no-cookies-from-browser` and `--no-cookies`
 /// are explicit so a broken keyring can never be silently reapplied by a config file.
 pub fn cookie_args(settings: &Settings) -> Vec<String> {
+    cookie_args_with(settings, false)
+}
+
+/// `legacy` omits `--no-cookies-from-browser`, which yt-dlp builds older than 2025.10 reject.
+pub fn cookie_args_with(settings: &Settings, legacy: bool) -> Vec<String> {
     let mut args = match cookie_setup(settings).browser {
         Some(value) => vec!["--cookies-from-browser".to_string(), value],
+        None if legacy => Vec::new(),
         None => vec!["--no-cookies-from-browser".to_string()],
     };
     if settings.cookies_file.trim().is_empty() {
@@ -895,7 +901,7 @@ fn probe_runtime(name: &str, path: &Path) -> Option<String> {
     } else {
         &["--version"]
     };
-    let output = Command::new(path)
+    let output = platform::command(path)
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -1066,17 +1072,31 @@ pub fn remote_component_args(value: &str) -> Vec<String> {
 /// Flags shared by metadata extraction, where `DownloadRequest` is not available.
 /// Mirrors the official `--js-runtimes` / `--no-js-runtimes` / `--remote-components` semantics.
 pub fn extractor_args(settings: &Settings, environment: &Environment) -> Vec<String> {
+    extractor_args_with(settings, environment, true)
+}
+
+/// `ejs_flags` is false for yt-dlp builds older than 2025.11.12: those reject
+/// `--js-runtimes` / `--remote-components` (and `--no-cookies-from-browser`) with
+/// "no such option", which surfaced as "Format extraction failed" on Windows systems with a
+/// distro/legacy yt-dlp on PATH. Cookie and proxy settings still apply.
+pub fn extractor_args_with(
+    settings: &Settings,
+    environment: &Environment,
+    ejs_flags: bool,
+) -> Vec<String> {
     let mut args = Vec::new();
-    let runtimes = js_runtime_values(settings, environment);
-    if !runtimes.is_empty() {
-        args.push("--no-js-runtimes".to_string());
-        for runtime in runtimes {
-            args.push("--js-runtimes".to_string());
-            args.push(runtime);
+    if ejs_flags {
+        let runtimes = js_runtime_values(settings, environment);
+        if !runtimes.is_empty() {
+            args.push("--no-js-runtimes".to_string());
+            for runtime in runtimes {
+                args.push("--js-runtimes".to_string());
+                args.push(runtime);
+            }
         }
+        args.extend(remote_component_args(&settings.remote_components));
     }
-    args.extend(remote_component_args(&settings.remote_components));
-    args.extend(cookie_args(settings));
+    args.extend(cookie_args_with(settings, !ejs_flags));
     if !settings.proxy.trim().is_empty() {
         args.push("--proxy".to_string());
         args.push(settings.proxy.trim().to_string());
@@ -1168,14 +1188,14 @@ pub fn install_deno(force: bool) -> Result<String, String> {
     let archive = dir.join("deno-download.zip");
 
     let result = if let Some(curl) = platform::which("curl") {
-        Command::new(curl)
+        platform::command(curl)
             .args(["-fL", "--retry", "2", "--max-time", "180", "-o"])
             .arg(&archive)
             .arg(url)
             .stdin(Stdio::null())
             .output()
     } else if let Some(wget) = platform::which("wget") {
-        Command::new(wget)
+        platform::command(wget)
             .args(["-T", "180", "-O"])
             .arg(&archive)
             .arg(url)
@@ -1208,7 +1228,7 @@ fn validate_deno(path: &Path) -> Result<String, String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
     }
-    let output = Command::new(path)
+    let output = platform::command(path)
         .arg("--version")
         .stdin(Stdio::null())
         .output()
@@ -1238,7 +1258,7 @@ fn extract_zip(archive: &Path, dir: &Path) -> Result<(), String> {
             archive.display(),
             dir.display()
         );
-        let result = Command::new("powershell")
+        let result = platform::command("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &command])
             .stdin(Stdio::null())
             .output();
@@ -1257,7 +1277,7 @@ fn extract_zip(archive: &Path, dir: &Path) -> Result<(), String> {
             let Some(program) = platform::which(attempt[0]) else {
                 continue;
             };
-            let mut command = Command::new(program);
+            let mut command = platform::command(program);
             command.args(&attempt[1..]).arg(archive);
             if attempt[0] == "unzip" || attempt[0] == "bsdtar" {
                 command.arg(if attempt[0] == "unzip" { "-d" } else { "-C" });
@@ -1572,6 +1592,48 @@ mod tests {
         assert!(args.contains(&"--no-remote-components".to_string()));
         assert!(args.contains(&"--cookies-from-browser".to_string()));
         assert!(args.contains(&"firefox".to_string()));
+    }
+
+    #[test]
+    fn legacy_ytdlp_builds_do_not_get_unsupported_extractor_flags() {
+        let environment = Environment {
+            runtimes: vec![runtime("deno", "2.9.10", true)],
+            browsers: Vec::new(),
+        };
+        let mut settings = Settings {
+            cookies_from_browser: String::new(),
+            remote_components: String::new(),
+            ..Default::default()
+        };
+        let modern = extractor_args_with(&settings, &environment, true);
+        assert!(modern.contains(&"--no-js-runtimes".to_string()));
+        assert!(modern.contains(&"--remote-components".to_string()));
+        assert!(modern.contains(&"--no-cookies-from-browser".to_string()));
+
+        let legacy = extractor_args_with(&settings, &environment, false);
+        for unsupported in [
+            "--no-js-runtimes",
+            "--js-runtimes",
+            "--remote-components",
+            "--no-remote-components",
+            "--no-cookies-from-browser",
+        ] {
+            assert!(
+                !legacy.contains(&unsupported.to_string()),
+                "legacy build must not receive {unsupported}"
+            );
+        }
+        assert!(legacy.contains(&"--no-cookies".to_string()));
+
+        settings.proxy = "http://127.0.0.1:8080".to_string();
+        settings.cookies_file = "C:\\cookies.txt".to_string();
+        let legacy = extractor_args_with(&settings, &environment, false);
+        assert!(legacy
+            .windows(2)
+            .any(|pair| pair == ["--proxy".to_string(), "http://127.0.0.1:8080".to_string()]));
+        assert!(legacy
+            .windows(2)
+            .any(|pair| pair == ["--cookies".to_string(), "C:\\cookies.txt".to_string()]));
     }
 
     #[test]

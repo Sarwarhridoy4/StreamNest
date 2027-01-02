@@ -1,3 +1,7 @@
+// Pure GUI on Windows release builds: no console window behind the eframe window.
+// Debug/test builds keep the console so `cargo test` output and local debugging still work.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod platform;
 mod services;

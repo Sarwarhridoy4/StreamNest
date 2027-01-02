@@ -42,6 +42,8 @@
                       Description="Media downloader powered by yt-dlp"
                       Target="[APPLICATIONFOLDER]streamnest.exe"
                       WorkingDirectory="APPLICATIONFOLDER"
+                      Icon="StreamNestIcon"
+                      IconIndex="0"
                       Advertise="no" />
             <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
             <RegistryValue Root="HKCU"

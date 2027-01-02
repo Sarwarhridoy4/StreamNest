@@ -55,8 +55,8 @@ impl YtDlp {
 
     pub fn command(&self) -> Command {
         match &self.program {
-            Some(path) => Command::new(path),
-            None => Command::new("yt-dlp"),
+            Some(path) => platform::command(path),
+            None => platform::command("yt-dlp"),
         }
     }
 
@@ -127,7 +127,7 @@ impl YtDlp {
         let mut errors: Vec<String> = Vec::new();
 
         if let Some(program) = &self.program {
-            if let Ok(output) = Command::new(program)
+            if let Ok(output) = platform::command(program)
                 .arg("-U")
                 .stdin(Stdio::null())
                 .output()
@@ -162,7 +162,7 @@ impl YtDlp {
             let Some(program) = platform::which(&attempt[0]) else {
                 continue;
             };
-            let Ok(output) = Command::new(program)
+            let Ok(output) = platform::command(program)
                 .args(&attempt[1..])
                 .stdin(Stdio::null())
                 .output()
@@ -188,7 +188,7 @@ impl YtDlp {
     }
 
     fn version_of(program: &Path) -> Option<String> {
-        let output = Command::new(program)
+        let output = platform::command(program)
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -265,14 +265,14 @@ impl YtDlp {
         }
         let url = Self::download_url();
         let result = if let Some(curl) = platform::which("curl") {
-            Command::new(curl)
+            platform::command(curl)
                 .args(["-fL", "--retry", "3", "-o"])
                 .arg(&target)
                 .arg(url)
                 .stdin(Stdio::null())
                 .output()
         } else if let Some(wget) = platform::which("wget") {
-            Command::new(wget)
+            platform::command(wget)
                 .arg("-O")
                 .arg(&target)
                 .arg(url)

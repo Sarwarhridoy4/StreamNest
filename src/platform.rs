@@ -1,5 +1,48 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// `CREATE_NO_WINDOW`: a GUI-subsystem app must not pop a console for its child processes
+/// (yt-dlp, ffmpeg, curl, Deno, PowerShell, ...).
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Windows creation flags StreamNest uses for every child process.
+pub fn child_creation_flags() -> u32 {
+    #[cfg(windows)]
+    {
+        CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// Constructs a `Command` that never opens a console window on Windows.
+///
+/// StreamNest itself is a `windows_subsystem = "windows"` binary (pure GUI), so every
+/// console-subsystem child would otherwise allocate a new console and flash a black window.
+pub fn command<S: AsRef<OsStr>>(program: S) -> Command {
+    let mut command = Command::new(program);
+    apply_no_window(&mut command);
+    command
+}
+
+/// Applies the same hidden-console policy to a `Command` built elsewhere.
+pub fn apply_no_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OsFamily {
@@ -128,12 +171,12 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
 
     match os_family() {
         OsFamily::Windows => {
-            let mut command = Command::new("explorer");
+            let mut command = command("explorer");
             command.arg(path);
             spawn_detached(command)
         }
         OsFamily::MacOs => {
-            let mut command = Command::new("open");
+            let mut command = command("open");
             command.arg(path);
             spawn_detached(command)
         }
@@ -150,7 +193,7 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
                 if which(program).is_none() {
                     continue;
                 }
-                let mut command = Command::new(program);
+                let mut command = command(program);
                 if program == "nautilus" {
                     command.arg("--no-desktop");
                 }
@@ -169,17 +212,17 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
 pub fn open_url(url: &str) -> Result<(), String> {
     match os_family() {
         OsFamily::Windows => {
-            let mut command = Command::new("cmd");
+            let mut command = command("cmd");
             command.args(["/C", "start", "", url]);
             spawn_detached(command)
         }
         OsFamily::MacOs => {
-            let mut command = Command::new("open");
+            let mut command = command("open");
             command.arg(url);
             spawn_detached(command)
         }
         _ => {
-            let mut command = Command::new("xdg-open");
+            let mut command = command("xdg-open");
             command.arg(url);
             spawn_detached(command)
         }
@@ -208,5 +251,19 @@ mod tests {
     #[test]
     fn which_returns_none_for_missing_binary() {
         assert!(which("streamnest-definitely-missing-binary").is_none());
+    }
+
+    #[test]
+    fn child_processes_never_request_a_console_window() {
+        #[cfg(windows)]
+        {
+            assert_eq!(child_creation_flags(), 0x0800_0000);
+        }
+        #[cfg(not(windows))]
+        assert_eq!(child_creation_flags(), 0);
+        // Helper must still produce a usable command on every platform.
+        let mut probe = command("streamnest-no-window-probe");
+        apply_no_window(&mut probe);
+        assert!(!probe.get_program().is_empty());
     }
 }

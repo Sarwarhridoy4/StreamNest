@@ -103,8 +103,24 @@ impl StreamNestApp {
                 self.request_thumbnail(self.state.thumbnail_url.clone());
             }
             Err(message) => {
+                // Surface the real yt-dlp error (including Windows-specific option/startup
+                // failures) instead of only a generic toast.
+                self.push_ytdlp_log(format!("ERROR: {message}"));
+                let hint = self.diagnose_failure();
+                let body = match hint {
+                    Some(hint) => format!("{message}\n\n{hint}"),
+                    None => message.clone(),
+                };
+                self.view.result_dialog = Some(ResultDialog {
+                    title: "Format extraction failed".to_string(),
+                    message: body,
+                    fix_for: None,
+                });
                 self.set_status(format!("Format extraction failed: {message}"));
-                self.show_toast("Format extraction failed.", theme::ERROR);
+                self.show_toast(
+                    "Format extraction failed - see the error dialog.",
+                    theme::ERROR,
+                );
             }
         }
     }
@@ -941,10 +957,12 @@ impl StreamNestApp {
         if !located.is_available() {
             return;
         }
-        self.ytdlp_version = located.version().unwrap_or_default();
+        let version = located.version().unwrap_or_default();
+        self.ytdlp_version = version;
         self.downloader.set_ytdlp(located.clone());
         self.extractor.set_ytdlp(located.clone());
         self.ytdlp = located;
+        self.refresh_extractor_options();
     }
 
     // ------------------------------------------------------------ auto setup
@@ -1218,9 +1236,13 @@ impl StreamNestApp {
 
     /// Keeps metadata extraction in sync with the same environment flags as downloads.
     pub fn refresh_extractor_options(&mut self) {
-        self.extractor.set_env_args(runtime::extractor_args(
+        // Older yt-dlp builds (common on Windows PATH installs) reject --js-runtimes /
+        // --remote-components; gating them keeps --dump-single-json working. The version is
+        // loaded asynchronously, so the event handler refreshes these flags again.
+        self.extractor.set_env_args(runtime::extractor_args_with(
             &self.state.settings,
             &self.environment,
+            runtime::supports_ejs_flags(&self.ytdlp_version),
         ));
     }
 

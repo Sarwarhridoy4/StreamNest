@@ -101,10 +101,11 @@ impl FormatExtractor {
     /// Metadata dump with a documented cookies-free retry: a broken GNOME keyring or missing
     /// `secretstorage` module must not stop `--dump-single-json` from returning the formats.
     fn dump_json(&self, url: &str, extra: &[&str]) -> Result<DumpOutcome, String> {
-        match self.run_dump(url, extra, false) {
+        match self.run_dump(url, extra, false, false) {
             Ok(info) => Ok(DumpOutcome { info, notice: None }),
-            Err(message) if runtime::is_cookie_failure(&message) => {
-                self.run_dump(url, extra, true).map(|info| DumpOutcome {
+            Err(message) if runtime::is_cookie_failure(&message) => self
+                .run_dump(url, extra, true, false)
+                .map(|info| DumpOutcome {
                     info,
                     notice: Some(
                         "Browser cookies could not be loaded; metadata was fetched with \
@@ -113,13 +114,34 @@ impl FormatExtractor {
                          choose a documented keyring, or turn browser cookies off in Quick setup."
                             .to_string(),
                     ),
-                })
-            }
+                }),
+            // Windows machines often have an old distro/PyPI yt-dlp on PATH. Those builds reject
+            // --js-runtimes / --remote-components / --no-cookies-from-browser, so retry with only
+            // universally supported flags instead of failing with "Format extraction failed".
+            Err(message) if is_unsupported_option(&message) => self
+                .run_dump(url, extra, true, true)
+                .map(|info| DumpOutcome {
+                    info,
+                    notice: Some(
+                        "Your yt-dlp build is too old for the external JS runtime flags (added in \
+                         2025.11.12); formats were loaded with compatible flags. Press \
+                         \"Install / update yt-dlp\" in Settings -> Quick setup for the current \
+                         standalone build."
+                            .to_string(),
+                    ),
+                }),
             Err(message) => Err(message),
         }
     }
 
-    fn run_dump(&self, url: &str, extra: &[&str], no_cookies: bool) -> Result<Value, String> {
+    /// `compat` omits every post-2025.11.12 flag so a legacy yt-dlp can still dump metadata.
+    fn run_dump(
+        &self,
+        url: &str,
+        extra: &[&str],
+        no_cookies: bool,
+        compat: bool,
+    ) -> Result<Value, String> {
         if !self.ytdlp.is_available() {
             return Err(self.ytdlp.missing_message());
         }
@@ -132,10 +154,15 @@ impl FormatExtractor {
                 "--no-color",
                 "--no-warnings",
             ])
-            .args(extra)
-            .args(&self.env_args);
-        // `--no-*` options override earlier ones, exactly as yt-dlp's optparse does.
-        if no_cookies {
+            .args(extra);
+        if !compat {
+            command.args(&self.env_args);
+        }
+        // `--no-*` options override earlier ones, exactly as yt-dlp's optparse does. A legacy
+        // build only gets the universally supported --no-cookies.
+        if compat {
+            command.arg("--no-cookies");
+        } else if no_cookies {
             command.args(["--no-cookies-from-browser", "--no-cookies"]);
         }
         command
@@ -399,6 +426,14 @@ impl FormatExtractor {
     }
 }
 
+/// argparse-style rejection from an older yt-dlp build (common on Windows PATH installs).
+fn is_unsupported_option(message: &str) -> bool {
+    let text = message.to_ascii_lowercase();
+    text.contains("no such option")
+        || text.contains("unrecognized arguments")
+        || text.contains("unknown option")
+}
+
 /// Picks the actual ERROR (or cookie warning) from yt-dlp stderr instead of a noisy last line.
 fn error_detail(stderr: &str) -> String {
     let lines: Vec<&str> = stderr
@@ -460,6 +495,24 @@ mod tests {
         assert!(detail.starts_with("ERROR: secretstorage"));
         assert!(runtime::is_cookie_failure(&detail));
         assert_eq!(error_detail(""), "yt-dlp exited with an error");
+    }
+
+    #[test]
+    fn detects_old_ytdlp_option_rejections() {
+        assert!(is_unsupported_option(
+            "yt-dlp: error: unrecognized arguments: --js-runtimes deno"
+        ));
+        assert!(is_unsupported_option(
+            "ERROR: no such option: --remote-components"
+        ));
+        assert!(is_unsupported_option(
+            "yt-dlp: error: unknown option --no-cookies-from-browser"
+        ));
+        assert!(!is_unsupported_option("ERROR: HTTP Error 403: Forbidden"));
+        assert!(!is_unsupported_option("ERROR: Unsupported URL"));
+        // The argparse banner has no "ERROR:" prefix, so error_detail must fall through to it.
+        let stderr = "usage: yt-dlp [OPTIONS] URL [URL...]\nyt-dlp: error: unrecognized arguments: --js-runtimes deno\n";
+        assert!(is_unsupported_option(&error_detail(stderr)));
     }
 
     #[test]

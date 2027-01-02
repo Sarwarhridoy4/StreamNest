@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::platform;
 
@@ -80,7 +80,7 @@ fn run_version_command(_timeout_seconds: u64) -> (String, String, i32) {
         return (String::new(), "ffmpeg executable not found".to_string(), -1);
     };
 
-    match Command::new(bin)
+    match platform::command(bin)
         .arg("-version")
         .stdin(Stdio::null())
         .output()
@@ -270,7 +270,7 @@ pub fn plan_requires_password(plan: &[InstallStep]) -> bool {
     if !plan.iter().any(|step| step.requires_sudo) || platform::is_root() {
         return false;
     }
-    match Command::new("sudo")
+    match platform::command("sudo")
         .args(["-n", "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -313,7 +313,7 @@ pub fn run_step(
     }
 
     let program = parts.remove(0);
-    let mut command = Command::new(program);
+    let mut command = platform::command(program);
     command
         .args(&parts)
         .stdin(Stdio::piped())

@@ -1,4 +1,4 @@
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::platform;
 use crate::utils::validators::is_valid_url;
@@ -90,7 +90,7 @@ fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
         };
     args.push(url.to_string());
 
-    let output = Command::new(program)
+    let output = platform::command(program)
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

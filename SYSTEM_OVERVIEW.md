@@ -229,7 +229,10 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 - `theme::apply` builds `egui::Visuals` once per theme change; cards use `theme::card_frame`.
 - Responsive surfaces use `ui::responsive_columns` / `ui::flow_rows` plus exact-width `ui::chip`, `ui::tag`
   and `ui::labeled_width`; wrapping rows never squeeze nested containers into letter-wide slivers.
-- `main.rs` embeds `assets/icon-256.png` as `egui::IconData` and sets `with_app_id("streamnest")`, matching
+- `main.rs` embeds `assets/icon-256.png` as `egui::IconData`, sets `with_app_id("streamnest")`, and
+  links Windows release builds as `windows_subsystem = "windows"`; `build.rs` compiles
+  `assets/icon.ico` into the PE resource via `rc.exe` so the taskbar shows the icon. Every child
+  process uses `platform::command()` (`CREATE_NO_WINDOW` on Windows) to keep the GUI console-free. Matching
   `StartupWMClass` in the desktop entry so docks and alt-tab show the StreamNest icon.
 - Toasts are an anchored `Area` with 3.2 s expiry.
 - `services/runtime.rs` detects/installs JS runtimes (wiki version bounds, yt-dlp's deprecated bun
