@@ -6,7 +6,8 @@
 //!   `deno`, `node`, `quickjs`, `bun`, only `deno` is enabled by default, and
 //!   `--no-js-runtimes` must be passed before enabling a lower-priority runtime.
 //! * Deno 2.3.0+ (recommended, restricted permissions), node 22.0.0+, QuickJS 2023-12-9+
-//!   (any QuickJS-ng), bun 1.2.11–1.3.14 (**deprecated**, newer bun versions are unsupported).
+//!   (any QuickJS-ng). yt-dlp deprecates bun (1.2.11–1.3.14 only), so StreamNest does not
+//!   detect, offer or forward it; Deno is installed/updated automatically instead.
 //! * The runtime must be on PATH (or next to `yt-dlp.exe` on Windows), otherwise a path is
 //!   required; the official standalone/zipimport binaries bundle `yt-dlp-ejs`, other installs
 //!   need `--remote-components ejs:github` (or `ejs:npm` with deno/bun).
@@ -33,44 +34,31 @@ struct RuntimeSpec {
     name: &'static str,
     bins: &'static [&'static str],
     min: Version,
-    /// Last version yt-dlp accepts (bun is capped at 1.3.14 by the EJS wiki).
-    max: Option<Version>,
-    deprecated: bool,
 }
 
-/// In yt-dlp's priority order (highest first).
-const RUNTIME_SPECS: [RuntimeSpec; 4] = [
+/// In yt-dlp's priority order (highest first), excluding runtimes yt-dlp deprecates.
+const RUNTIME_SPECS: [RuntimeSpec; 3] = [
     RuntimeSpec {
         name: "deno",
         bins: &["deno", "deno.exe"],
         min: (2, 3, 0),
-        max: None,
-        deprecated: false,
     },
     RuntimeSpec {
         name: "node",
         bins: &["node", "node.exe"],
         min: (22, 0, 0),
-        max: None,
-        deprecated: false,
     },
     RuntimeSpec {
         name: "quickjs",
         bins: &["qjs", "qjs.exe"],
         min: (2023, 12, 9),
-        max: None,
-        deprecated: false,
-    },
-    RuntimeSpec {
-        name: "bun",
-        bins: &["bun", "bun.exe"],
-        min: (1, 2, 11),
-        max: Some((1, 3, 14)),
-        deprecated: true,
     },
 ];
 
-pub const RUNTIME_NAMES: [&str; 4] = ["deno", "node", "quickjs", "bun"];
+pub const RUNTIME_NAMES: [&str; 3] = ["deno", "node", "quickjs"];
+
+/// Runtimes yt-dlp no longer recommends; never detected, offered or forwarded to yt-dlp.
+const DEPRECATED_RUNTIMES: [&str; 1] = ["bun"];
 pub const MIN_DENO_VERSION: Version = (2, 3, 0);
 
 /// Browsers accepted by `--cookies-from-browser`, with the locations used for detection.
@@ -805,7 +793,6 @@ fn runtime_candidates(spec: &RuntimeSpec) -> Vec<PathBuf> {
         let dirs: &[&str] = &[
             ".deno/bin",
             ".local/bin",
-            ".bun/bin",
             ".cargo/bin",
             "bin",
             ".nvm/versions/node/current/bin",
@@ -862,12 +849,7 @@ fn detect_runtime(spec: &RuntimeSpec) -> Option<JsRuntime> {
         let version = extract_version(&output).unwrap_or_default();
         let is_ng = spec.name == "quickjs" && output.contains("QuickJS-ng");
         let tuple = version_tuple(&version);
-        let (supported, reason) = if spec.deprecated {
-            (
-                false,
-                Some(format!("yt-dlp deprecates {}; use Deno instead", spec.name)),
-            )
-        } else if is_ng {
+        let (supported, reason) = if is_ng {
             (
                 tuple.map(|version| version > (0, 0, 0)).unwrap_or(true),
                 None,
@@ -882,14 +864,6 @@ fn detect_runtime(spec: &RuntimeSpec) -> Option<JsRuntime> {
                         format_version(spec.min)
                     )),
                 ),
-                Some(version) if spec.max.map(|maximum| version > maximum).unwrap_or(false) => (
-                    false,
-                    Some(format!(
-                        "{} is newer than yt-dlp's last supported version ({})",
-                        spec.name,
-                        format_version(spec.max.unwrap_or((0, 0, 0)))
-                    )),
-                ),
                 _ => (true, None),
             }
         };
@@ -898,7 +872,7 @@ fn detect_runtime(spec: &RuntimeSpec) -> Option<JsRuntime> {
             path,
             version,
             supported,
-            deprecated: spec.deprecated,
+            deprecated: false,
             unsupported_reason: reason,
         };
         if runtime.is_usable() {
@@ -1037,7 +1011,12 @@ pub fn split_runtime_values(value: &str) -> Vec<String> {
 /// yt-dlp picks the highest-priority available runtime itself, so appending detected values
 /// makes a stale custom value (e.g. `node` when node is not installed) harmless.
 pub fn js_runtime_values(settings: &Settings, environment: &Environment) -> Vec<String> {
-    let mut values = split_runtime_values(&settings.js_runtimes);
+    // A saved deprecated value (e.g. bun) must never reach yt-dlp, even before the background
+    // setup pass has had a chance to clean the setting.
+    let mut values: Vec<String> = split_runtime_values(&settings.js_runtimes)
+        .into_iter()
+        .filter(|value| !is_deprecated_runtime(value))
+        .collect();
     for detected in environment.runtime_values() {
         if !values.contains(&detected) {
             values.push(detected);
@@ -1046,10 +1025,17 @@ pub fn js_runtime_values(settings: &Settings, environment: &Environment) -> Vec<
     values
 }
 
+/// Whether a runtime name is deprecated by yt-dlp and therefore unsupported by StreamNest.
+pub fn is_deprecated_runtime(value: &str) -> bool {
+    let name = value.split_once(':').map_or(value, |(name, _)| name);
+    DEPRECATED_RUNTIMES.contains(&name.trim().to_ascii_lowercase().as_str())
+}
+
 /// Whether a custom `--js-runtimes` value points at something that can actually run.
 pub fn is_runtime_value_usable(value: &str) -> bool {
     let (name, path) = value.split_once(':').unwrap_or((value, ""));
-    if !RUNTIME_NAMES.contains(&name.to_ascii_lowercase().as_str()) {
+    if is_deprecated_runtime(value) || !RUNTIME_NAMES.contains(&name.to_ascii_lowercase().as_str())
+    {
         return false;
     }
     if !path.is_empty() {
@@ -1149,9 +1135,28 @@ pub fn deno_download_url() -> Option<&'static str> {
     }
 }
 
-pub fn install_deno() -> Result<String, String> {
-    if let Ok(version) = validate_deno(&managed_deno()) {
-        return Ok(version);
+/// Days after which the StreamNest-managed Deno is refreshed from the official latest release.
+pub const DENO_REFRESH_DAYS: i64 = 30;
+
+/// Age of the managed Deno binary (from its file mtime); `None` if it is not installed.
+pub fn managed_deno_age_days() -> Option<i64> {
+    let modified = std::fs::metadata(managed_deno()).ok()?.modified().ok()?;
+    Some(modified.elapsed().ok()?.as_secs() as i64 / 86_400)
+}
+
+/// Keeps the bundled runtime current on the same cadence as yt-dlp's 30-day freshness check.
+pub fn managed_deno_is_stale() -> bool {
+    managed_deno_age_days()
+        .map(|age| age > DENO_REFRESH_DAYS)
+        .unwrap_or(false)
+}
+
+/// `force` refreshes an existing managed Deno from the official `latest` release.
+pub fn install_deno(force: bool) -> Result<String, String> {
+    if !force {
+        if let Ok(version) = validate_deno(&managed_deno()) {
+            return Ok(version);
+        }
     }
     let url = deno_download_url().ok_or_else(|| {
         "Deno has no official build for this platform; install Node.js 22+ or Deno 2.3+ manually."
@@ -1305,17 +1310,29 @@ pub fn auto_setup(cookie_spec: &str) -> SetupReport {
     report.ytdlp_version = after.version().or(version).unwrap_or_default();
 
     let mut environment = Environment::detect();
-    if environment.best_runtime().is_none() {
-        match install_deno() {
+    let missing_runtime = environment.best_runtime().is_none();
+    let refresh_deno = managed_deno_is_stale();
+    if missing_runtime || refresh_deno {
+        if refresh_deno {
+            report.actions.push(format!(
+                "Managed Deno is older than {DENO_REFRESH_DAYS} days; refreshing it automatically."
+            ));
+        }
+        match install_deno(refresh_deno) {
             Ok(version) => {
                 report.actions.push(format!(
-                    "Installed {version} (yt-dlp's recommended JS runtime); deprecated/unsupported runtimes are ignored."
+                    "{} {version} (yt-dlp's recommended JS runtime); deprecated runtimes such as bun are ignored.",
+                    if refresh_deno { "Updated" } else { "Installed" }
                 ));
                 environment = Environment::detect();
             }
-            Err(error) => report
-                .errors
-                .push(format!("Could not install Deno: {error}")),
+            Err(error) => report.errors.push(if missing_runtime {
+                format!("Could not install Deno: {error}")
+            } else {
+                format!(
+                    "Could not refresh managed Deno: {error}. The current runtime is still usable."
+                )
+            }),
         }
     }
     if let Some(runtime) = environment.best_runtime() {
@@ -1389,7 +1406,7 @@ mod tests {
             path: PathBuf::from(format!("/bin/{name}")),
             version: version.to_string(),
             supported,
-            deprecated: name == "bun",
+            deprecated: is_deprecated_runtime(name),
             unsupported_reason: None,
         }
     }
@@ -1406,28 +1423,59 @@ mod tests {
     }
 
     #[test]
-    fn minimum_and_maximum_versions_match_the_ejs_wiki() {
+    fn minimum_versions_match_the_ejs_wiki() {
+        assert_eq!(RUNTIME_SPECS.len(), RUNTIME_NAMES.len());
         assert!(version_tuple("2.3.0").unwrap() >= RUNTIME_SPECS[0].min);
         assert!(version_tuple("2.2.9").unwrap() < RUNTIME_SPECS[0].min);
         assert!(version_tuple("v22.0.0").unwrap() >= RUNTIME_SPECS[1].min);
         assert!(version_tuple("20.1.0").unwrap() < RUNTIME_SPECS[1].min);
-        assert_eq!(RUNTIME_SPECS[3].max, Some((1, 3, 14)));
-        assert!(RUNTIME_SPECS[3].deprecated);
-        assert!(version_tuple("1.4.2").unwrap() > RUNTIME_SPECS[3].max.unwrap());
+        assert!(version_tuple("2023-12-9").unwrap() >= RUNTIME_SPECS[2].min);
         assert_eq!(version_tuple("unknown"), None);
     }
 
     #[test]
-    fn newer_bun_and_deprecated_runtimes_are_not_usable() {
+    fn deprecated_runtimes_are_never_detected_or_offered() {
+        assert!(is_deprecated_runtime("bun"));
+        assert!(is_deprecated_runtime("bun:/home/user/.bun/bin/bun"));
+        assert!(!is_deprecated_runtime("deno"));
+        assert!(!RUNTIME_NAMES.contains(&"bun"));
+        assert!(!RUNTIME_SPECS.iter().any(|spec| spec.name == "bun"));
+        assert!(!is_runtime_value_usable("bun"));
+        assert!(!is_runtime_value_usable("bun:/bin/sh"));
         let environment = Environment {
             runtimes: vec![
-                runtime("bun", "1.4.2", false),
+                runtime("bun", "1.4.2", true),
                 runtime("node", "20.0.0", false),
             ],
             browsers: Vec::new(),
         };
         assert!(environment.best_runtime().is_none());
         assert!(environment.runtime_values().is_empty());
+    }
+
+    #[test]
+    fn deprecated_saved_runtime_values_are_dropped_from_args() {
+        let environment = Environment {
+            runtimes: vec![runtime("deno", "2.9.10", true)],
+            browsers: Vec::new(),
+        };
+        let settings = Settings {
+            js_runtimes: "bun, bun:/home/user/.bun/bin/bun, node".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            js_runtime_values(&settings, &environment),
+            vec!["node", "deno:/bin/deno"]
+        );
+    }
+
+    #[test]
+    fn managed_deno_refresh_cadence_matches_ytdlp() {
+        assert_eq!(DENO_REFRESH_DAYS, 30);
+        // No managed binary in the test environment, so there is nothing stale to refresh.
+        if managed_deno_age_days().is_none() {
+            assert!(!managed_deno_is_stale());
+        }
     }
 
     #[test]

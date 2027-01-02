@@ -330,7 +330,7 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
         changed |= text_row(
             ui,
             "Custom JS runtime value",
-            "Optional: deno:/path/to/deno, node, quickjs, bun (comma separated)",
+            "Optional: deno:/path/to/deno, node, quickjs (comma separated)",
             &mut app.text.js_runtimes,
         );
 
@@ -391,7 +391,7 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
 
         let remote_label = match app.state.settings.remote_components.as_str() {
             "none" => "Off".to_string(),
-            "npm" | "ejs:npm" => "npm (deno/bun)".to_string(),
+            "npm" | "ejs:npm" => "npm (Deno)".to_string(),
             value if !value.is_empty() => value.to_string(),
             _ => "GitHub (automatic)".to_string(),
         };
@@ -411,7 +411,7 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                         .selectable_value(
                             &mut app.state.settings.remote_components,
                             "npm".to_string(),
-                            "npm (deno/bun)",
+                            "npm (Deno)",
                         )
                         .changed();
                     changed |= ui
@@ -430,8 +430,9 @@ fn quick_setup(app: &mut StreamNestApp, ui: &mut egui::Ui) {
                  --remote-components ejs:github (EJS solver scripts) and \
                  --cookies-from-browser BROWSER[+KEYRING][:PROFILE][::CONTAINER] with the Linux \
                  keyrings basictext, gnomekeyring, kwallet, kwallet5 and kwallet6. Deno 2.3+ is \
-                 recommended; bun is deprecated and capped at 1.3.14. Chromium cookies on GNOME \
-                 need Python's secretstorage module, which StreamNest installs system-wide with \
+                 recommended; yt-dlp deprecates bun, so StreamNest installs Deno for you and \
+                 refreshes its managed build every 30 days. Chromium cookies on GNOME need \
+                 Python's secretstorage module, which StreamNest installs system-wide with \
                  apt / pip --break-system-packages (asking for the sudo password on Linux) when \
                  needed, or uses the basictext keyring / no cookies. Detected \
                  runtimes are applied to downloads and format extraction; browser cookies are \

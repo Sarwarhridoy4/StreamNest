@@ -2,7 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [3.5.0] - 2027-01-02
+
+### Fixed — deprecated bun warning
+- yt-dlp deprecates `bun` (only 1.2.11–1.3.14 accepted); a detected `bun 1.4.2` produced a
+  permanent yellow "yt-dlp deprecates bun; use Deno instead" warning in **Settings → Quick setup**
+  even when Deno 2.9.10 was ready. StreamNest no longer detects, lists, offers or forwards bun:
+  `RUNTIME_SPECS` / `RUNTIME_NAMES` now contain exactly `deno`, `node`, `quickjs` (the EJS wiki's
+  supported, non-deprecated runtimes), `.bun/bin` was dropped from detection, and
+  `is_deprecated_runtime()` keeps saved `bun` values out of `--js-runtimes` args.
+- `handle_auto_setup()` already drops unusable saved runtime values, so a previously saved bun value
+  is replaced by automatic detection on the next startup; EJS hint texts, the custom runtime hint,
+  the "npm (Deno)" label, README requirements and the system overview now match.
+
+### Changed — automatic dependency install / update
+- `auto_setup()` still installs the current standalone yt-dlp (missing or >30 days old, bundles
+  `yt-dlp-ejs`), installs Deno when no usable runtime exists, installs Python's `secretstorage`
+  when GNOME-keyring cookies need it, and applies `--remote-components ejs:github`.
+- **New:** a StreamNest-managed Deno is refreshed from the official `latest` release when its file
+  is older than 30 days, using `install_deno(force)` / `managed_deno_is_stale()` — the same cadence
+  as the yt-dlp freshness check. Download/refresh runs on the background setup thread at launch,
+  so the recommended runtime stays current without user action. FFmpeg installs remain an explicit,
+  user-confirmed action because they need a system package manager and possibly sudo.
 
 ### Security / repository hygiene
 - Documented Dependabot alert #12 (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow `ImageMath`
@@ -13,6 +34,11 @@ All notable changes to this project are documented in this file.
   `Pipfile*`, `poetry.lock`, `setup.py`) is committed, preventing the stale dependency from returning.
 - Repository admins should dismiss the stale alert with reason "This is not used"; the automation
   token lacks the `security_events` permission required to dismiss it.
+
+### Tests
+- New unit tests: deprecated runtimes are never detected/offered, deprecated saved values are
+  dropped from `--js-runtimes`, minimum versions match the EJS wiki, and the managed-Deno refresh
+  cadence is 30 days.
 
 ## [3.4.4] - 2027-01-01
 

@@ -232,8 +232,9 @@ Passwords are validated first: non-empty, ≤256 characters, no control characte
 - `main.rs` embeds `assets/icon-256.png` as `egui::IconData` and sets `with_app_id("streamnest")`, matching
   `StartupWMClass` in the desktop entry so docks and alt-tab show the StreamNest icon.
 - Toasts are an anchored `Area` with 3.2 s expiry.
-- `services/runtime.rs` detects/installs JS runtimes (wiki version bounds, bun capped at 1.3.14),
-  keeps yt-dlp current, enables `--remote-components ejs:github`, gates pre-2025.11.12 builds,
+- `services/runtime.rs` detects/installs JS runtimes (wiki version bounds, yt-dlp's deprecated bun
+  runtime excluded, managed Deno refreshed every 30 days), keeps yt-dlp current, enables
+  `--remote-components ejs:github`, gates pre-2025.11.12 builds,
   detects supported browsers and normalises `--cookies-from-browser BROWSER[+KEYRING]` (installing
   Python's `secretstorage` system-wide via apt/pip `--break-system-packages`, with a Linux sudo
   password dialog, for GNOME-keyring cookies on distro/PyPI builds); `services/bridge.rs` accepts
