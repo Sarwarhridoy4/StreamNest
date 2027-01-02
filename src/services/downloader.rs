@@ -16,13 +16,20 @@ use crate::utils::filenames;
 
 /// Official output-template syntax: the media **title** is the file name, with `id` as an
 /// alternate field and a literal default so it never collapses to `_.mp4`. `--windows-filenames`
-/// and `--trim-filenames 120` sanitize it while **keeping Unicode scripts**; `--restrict-filenames`
+/// and `--trim-filenames` sanitize it while **keeping Unicode scripts**; `--restrict-filenames`
 /// is deliberately NOT used (it turns a Bengali/Arabic/CJK title into `_`). No `[id]` suffix is
 /// appended, so `Save thumbnail` can use exactly the same stem.
-pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).120s.%(ext)s";
+///
+/// yt-dlp's `.Ns` precision and `--trim-filenames N` both count Unicode **characters**, not
+/// UTF-8 bytes: 120 Bengali characters are 360 bytes and ext4/APFS/NTFS cap a path component at
+/// 255 bytes, causing `Errno 36 File name too long` on the `.part` file. 60 characters is the
+/// largest value that is byte-safe even for 4-byte glyphs (60 × 4 = 240 bytes) once the
+/// extension, `.part` suffix and autonumber guard are added.
+pub const TEMPLATE_TITLE_CHARS: &str = "60";
+pub const OUTPUT_TEMPLATE: &str = "%(title,id|streamnest-video).60s.%(ext)s";
 /// Playlist items get an official `%(autonumber)s` guard so repeated titles never collide.
 pub const PLAYLIST_OUTPUT_TEMPLATE: &str =
-    "%(title,id|streamnest-video).120s-%(autonumber)s.%(ext)s";
+    "%(title,id|streamnest-video).60s-%(autonumber)s.%(ext)s";
 pub const DOWNLOAD_TEMPLATE: &str = "download:STREAMNEST-DL|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s|%(info.filename)s";
 pub const POSTPROCESS_TEMPLATE: &str = "postprocess:STREAMNEST-PP|%(progress.status)s";
 
@@ -226,17 +233,22 @@ impl DownloadRequest {
         // Single downloads with loaded metadata use the same Unicode-safe stem as
         // `Save thumbnail`, made unique against existing files. Playlists keep yt-dlp's
         // template (each item has its own title) plus an official autonumber guard.
-        let template = if self.mode == DownloadMode::Playlist {
-            PLAYLIST_OUTPUT_TEMPLATE.to_string()
+        let (template, trim_chars) = if self.mode == DownloadMode::Playlist {
+            (PLAYLIST_OUTPUT_TEMPLATE.to_string(), TEMPLATE_TITLE_CHARS)
         } else if let Some(stem) = self
             .output_stem
             .as_deref()
             .map(str::trim)
             .filter(|stem| !stem.is_empty())
         {
-            format!("{}.%(ext)s", filenames::unique_stem(&self.save_dir, stem))
+            // The Rust stem is already capped by MAX_STEM_BYTES (UTF-8 bytes), so a 120-char
+            // trim never shortens it and ASCII titles keep their full length.
+            (
+                format!("{}.%(ext)s", filenames::unique_stem(&self.save_dir, stem)),
+                "120",
+            )
         } else {
-            OUTPUT_TEMPLATE.to_string()
+            (OUTPUT_TEMPLATE.to_string(), TEMPLATE_TITLE_CHARS)
         };
         let output_template = self.save_dir.join(&template).to_string_lossy().to_string();
         push_value(&mut args, "--output", &output_template);
@@ -245,8 +257,9 @@ impl DownloadRequest {
         push_value(&mut args, "--retries", "5");
         push_flag(&mut args, "--continue");
         // Unicode titles must stay readable; --windows-filenames only replaces reserved chars.
+        // Template-driven titles (playlists / no metadata) need the byte-safe 60-char trim.
         push_flag(&mut args, "--windows-filenames");
-        push_value(&mut args, "--trim-filenames", "120");
+        push_value(&mut args, "--trim-filenames", trim_chars);
 
         if let Some(dir) = ffmpeg_dir {
             push_value(&mut args, "--ffmpeg-location", &dir.to_string_lossy());
@@ -933,21 +946,21 @@ mod tests {
         assert!(has_pair(
             &args,
             "--output",
-            "/tmp/downloads/%(title,id|streamnest-video).120s.%(ext)s"
+            "/tmp/downloads/%(title,id|streamnest-video).60s.%(ext)s"
         ));
-        // "Use Title as file name": no [%(id)s] suffix and no truncation below the
-        // --trim-filenames limit, so long titles stay intact next to the saved thumbnail.
+        // "Use Title as file name": no [%(id)s] suffix. The template precision matches the
+        // trim so a long Unicode title never exceeds the filesystem's byte limit.
         let template = args
             .iter()
             .skip_while(|arg| arg.as_str() != "--output")
             .nth(1)
             .expect("output template");
         assert!(!template.contains("[%(id)s]"));
-        assert!(template.contains(".120s"));
+        assert!(template.contains(".60s"));
         assert!(args.contains(&"--windows-filenames".to_string()));
         // Restricted filenames would reduce a Bengali/Arabic/CJK title to "_".
         assert!(!args.contains(&"--restrict-filenames".to_string()));
-        assert!(has_pair(&args, "--trim-filenames", "120"));
+        assert!(has_pair(&args, "--trim-filenames", TEMPLATE_TITLE_CHARS));
         assert!(has_pair(&args, "--output-na-placeholder", "streamnest"));
         assert!(args.contains(&"--no-cookies-from-browser".to_string()));
         assert!(args.contains(&"--no-cookies".to_string()));
@@ -1152,6 +1165,8 @@ mod tests {
         let expected = format!("{}/আর কোনো ছাড় নয়.%(ext)s", dir.display());
         assert!(has_pair(&args, "--output", &expected));
         assert!(!args.iter().any(|arg| arg.contains("--restrict-filenames")));
+        // Explicit stems are byte-capped in Rust; the 120-char trim must not shorten them.
+        assert!(has_pair(&args, "--trim-filenames", "120"));
 
         std::fs::write(dir.join("আর কোনো ছাড় নয়.mp4"), b"video").unwrap();
         let args = request.build_args(None);
@@ -1171,5 +1186,19 @@ mod tests {
             "--output",
             &format!("/tmp/downloads/{PLAYLIST_OUTPUT_TEMPLATE}")
         ));
+        assert!(has_pair(&args, "--trim-filenames", TEMPLATE_TITLE_CHARS));
+    }
+
+    #[test]
+    fn template_titles_fit_the_filesystem_byte_limit() {
+        let limit: usize = TEMPLATE_TITLE_CHARS.parse().unwrap();
+        // yt-dlp truncates by characters; 4-byte UTF-8 glyphs are the worst case.
+        let worst_case = "😀".repeat(limit);
+        // Playlist guard + audio extension + .part resume suffix.
+        let filename = format!("{worst_case}-1.m4a.part");
+        assert!(filename.len() < 255, "{} bytes is too long", filename.len());
+        assert!(OUTPUT_TEMPLATE.contains(".60s"));
+        assert!(PLAYLIST_OUTPUT_TEMPLATE.contains(".60s"));
+        assert!(filenames::MAX_STEM_BYTES + "-999.m4a.part".len() < 255);
     }
 }
