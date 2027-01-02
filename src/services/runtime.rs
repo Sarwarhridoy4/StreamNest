@@ -707,12 +707,6 @@ pub fn cookie_setup(settings: &Settings) -> CookieSetup {
     )
 }
 
-/// Official cookie flags shared by metadata dumps. `--no-cookies-from-browser` and `--no-cookies`
-/// are explicit so a broken keyring can never be silently reapplied by a config file.
-pub fn cookie_args(settings: &Settings) -> Vec<String> {
-    cookie_args_with(settings, false)
-}
-
 /// `legacy` omits `--no-cookies-from-browser`, which yt-dlp builds older than 2025.10 reject.
 pub fn cookie_args_with(settings: &Settings, legacy: bool) -> Vec<String> {
     let mut args = match cookie_setup(settings).browser {
@@ -1067,12 +1061,6 @@ pub fn remote_component_args(value: &str) -> Vec<String> {
         "npm" | "ejs:npm" => vec!["--remote-components".to_string(), "ejs:npm".to_string()],
         _ => vec!["--remote-components".to_string(), "ejs:github".to_string()],
     }
-}
-
-/// Flags shared by metadata extraction, where `DownloadRequest` is not available.
-/// Mirrors the official `--js-runtimes` / `--no-js-runtimes` / `--remote-components` semantics.
-pub fn extractor_args(settings: &Settings, environment: &Environment) -> Vec<String> {
-    extractor_args_with(settings, environment, true)
 }
 
 /// `ejs_flags` is false for yt-dlp builds older than 2025.11.12: those reject
@@ -1575,7 +1563,7 @@ mod tests {
             browsers: Vec::new(),
         };
         let mut settings = Settings::default();
-        let args = extractor_args(&settings, &environment);
+        let args = extractor_args_with(&settings, &environment, true);
         assert_eq!(args[0], "--no-js-runtimes");
         assert_eq!(args[1], "--js-runtimes");
         assert_eq!(args[2], "deno:/bin/deno");
@@ -1585,7 +1573,7 @@ mod tests {
         settings.js_runtimes = "node".to_string();
         settings.cookies_from_browser = "firefox".to_string();
         settings.remote_components = "none".to_string();
-        let args = extractor_args(&settings, &environment);
+        let args = extractor_args_with(&settings, &environment, true);
         assert_eq!(args[0], "--no-js-runtimes");
         assert!(args.contains(&"node".to_string()));
         assert!(args.contains(&"deno:/bin/deno".to_string()));
@@ -1802,13 +1790,13 @@ mod tests {
     #[test]
     fn cookie_args_disable_bad_cookie_sources_explicitly() {
         let mut settings = Settings::default();
-        let args = cookie_args(&settings);
+        let args = cookie_args_with(&settings, false);
         assert!(args.contains(&"--no-cookies-from-browser".to_string()));
         assert!(args.contains(&"--no-cookies".to_string()));
 
         settings.cookies_from_browser = "chromium".to_string();
         settings.cookies_file = "/tmp/cookies.txt".to_string();
-        let args = cookie_args(&settings);
+        let args = cookie_args_with(&settings, false);
         assert!(args.contains(&"--cookies-from-browser".to_string()));
         assert!(args.contains(&"--cookies".to_string()));
         assert!(args.contains(&"/tmp/cookies.txt".to_string()));

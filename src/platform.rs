@@ -36,7 +36,7 @@ pub fn command<S: AsRef<OsStr>>(program: S) -> Command {
 pub fn apply_no_window(command: &mut Command) {
     #[cfg(windows)]
     {
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(child_creation_flags());
     }
     #[cfg(not(windows))]
     {
