@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [3.6.0] - 2027-01-02
 
 ### Fixed — "File name too long" on Unicode titles (`Errno 36`)
 - yt-dlp's `.120s` title precision and `--trim-filenames 120` count Unicode **characters**, while
