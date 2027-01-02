@@ -11,6 +11,8 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Windows creation flags StreamNest uses for every child process.
+/// On other platforms it stays testable but has no production caller.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn child_creation_flags() -> u32 {
     #[cfg(windows)]
     {
