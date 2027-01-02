@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.7.0] - 2027-01-02
+
+### Fixed — Windows pure GUI
+- **No console window:** Windows release builds now link as `windows_subsystem = "windows"`
+  (`src/main.rs`). Every child process (yt-dlp, ffmpeg, curl/wget, Deno, PowerShell, explorer,
+  `cmd /C start`) goes through `platform::command()` / `apply_no_window()`, which sets
+  `CREATE_NO_WINDOW` (0x08000000) on Windows, so no black console flashes behind the GUI.
+  Debug/test builds keep the console for `cargo test` output.
+- **Taskbar icon:** `build.rs` compiles `assets/icon.ico` into the PE icon resource with the
+  Windows SDK `rc.exe` (no new crates/dependencies), using `cargo:rustc-link-arg-bins`.
+  eframe's `with_icon` alone only sets the window icon; the embedded resource is what Explorer,
+  the taskbar and the Start Menu show. The WiX Start Menu shortcut now also declares
+  `Icon="StreamNestIcon"`.
+
+### Fixed — "Format extraction failed" on Windows
+- Old distro/PyPI yt-dlp builds on Windows `PATH` reject `--js-runtimes`,
+  `--remote-components` and `--no-cookies-from-browser` (added in 2025.11.12), so
+  `--dump-single-json` exited before returning any formats. `runtime::extractor_args_with()`
+  gates those flags on `supports_ejs_flags(ytdlp_version)` (refreshed on the version event and
+  after every yt-dlp reload), `DownloadRequest` uses the same gate for its argv, and
+  `FormatExtractor::dump_json()` retries with universally supported flags when stderr contains
+  "no such option" / "unrecognized arguments" (also after a cookies-free retry).
+- Cookie failures still get the documented cookies-free retry; a compatibility notice is shown
+  with "Install / update yt-dlp" guidance. `handle_formats()` now logs the real yt-dlp error and
+  shows an actionable error dialog + hint instead of only a generic toast.
+
+### Cross-platform verification
+- CI gained `Windows GUI tests` and `macOS tests` jobs (`cargo test --all-targets`, clippy
+  `-D warnings`, plus a `cargo build --release` on Windows that exercises the icon resource),
+  alongside the existing Linux quality/build jobs and the multi-OS release packages.
+- Local/offline harness: 66 tests green (platform, ytdlp, runtime, format extractor, downloader,
+  filenames), clippy `-D warnings`, rustfmt; real yt-dlp 2026.12.12 downloaded a Bengali-titled
+  H.264/AAC MP4 with the generated args; fake legacy/cookie-failing yt-dlp verified the
+  compatibility, cookies-free and combined retry paths. Seven previously Unix-only test
+  expectations now build paths/runtime values with the platform's own rules.
+
 ## [3.6.0] - 2027-01-02
 
 ### Fixed — "File name too long" on Unicode titles (`Errno 36`)

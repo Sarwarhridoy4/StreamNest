@@ -9,7 +9,7 @@ guided FFmpeg installation, Fernet-encrypted history/settings, and System/Dark/L
 
 **Author:** Sarwar Hossain (Sarwarhridoy4)
 **Repo:** https://github.com/Sarwarhridoy4/StreamNest
-**Current version:** 3.6.0
+**Current version:** 3.7.0
 **MSRV:** Rust 1.88
 
 The project is **100% Rust**: no Python code, no Python interpreter dependency, no interpreter-based
@@ -23,9 +23,10 @@ standalone binary into `<state dir>/tools/`.
 
 ```
 StreamNest/
+├── build.rs                    # Windows icon resource (rc.exe, MSVC)
 ├── Cargo.toml                  # deps: eframe/egui 0.29, serde, serde_json, fernet, dirs, chrono, image
 ├── src/
-│   ├── main.rs                 # eframe bootstrap (window size, icon)
+│   ├── main.rs                 # eframe bootstrap (window size, icon, Windows GUI subsystem)
 │   ├── app/mod.rs              # StreamNestApp, AppEvent, tabs, theme switch, event pump, toasts
 │   ├── app/actions.rs          # all user actions: downloads, formats, playlist, history, ffmpeg, folders
 │   ├── ui/                     # immediate-mode views + shared widgets + dialogs
@@ -36,7 +37,7 @@ StreamNest/
 │   ├── services/thumbnail.rs   # argv-only fetch, PNG/JPEG decode, resize, URL normalization
 │   ├── state.rs                # AppState, Settings, HistoryEntry, DownloadMode/Context, ThemeMode
 │   ├── theme.rs                # palette + egui Visuals + card frame
-│   ├── platform.rs             # OS family, which(), open folder/URL
+│   ├── platform.rs             # OS family, which(), hidden-console command(), open folder/URL
 │   └── utils/                  # validators, file_manager, secure_store, history_store, settings_store
 ├── assets/                     # icons (embedded with include_bytes!)
 ├── packaging/                  # desktop entry, AppImage/deb scripts, RPM spec, WiX source

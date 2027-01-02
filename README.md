@@ -9,7 +9,8 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.6.0
+- **Version:** 3.7.0
+- **Windows:** pure GUI (no console), embedded taskbar icon, self-healing format extraction
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -214,8 +215,9 @@ Produces `dist/streamnest` (stripped binary), a `.desktop` entry and `dist/strea
 ```
 StreamNest/
 ├── Cargo.toml                  # Crate manifest (eframe/egui, serde, fernet, chrono, image)
+├── build.rs                    # Embeds assets/icon.ico into the Windows .exe via rc.exe
 ├── src/
-│   ├── main.rs                 # eframe bootstrap
+│   ├── main.rs                 # eframe bootstrap (GUI subsystem on Windows release)
 │   ├── app/
 │   │   ├── mod.rs              # App state, tabs, theme application, update loop
 │   │   └── actions.rs          # Downloads, playlists, history, FFmpeg, settings, folders
@@ -236,7 +238,7 @@ StreamNest/
 │   │   └── thumbnail.rs        # Thumbnail fetch, decode, resize, URL safety
 │   ├── state.rs                # AppState, Settings, HistoryEntry, themes
 │   ├── theme.rs                # Palette + egui visuals
-│   ├── platform.rs             # OS detection, PATH lookup, open folder/URL
+│   ├── platform.rs             # OS detection, PATH lookup, hidden-console child commands
 │   └── utils/
 │       ├── validators.rs       # URL safety, filename sanitization
 │       ├── file_manager.rs     # Save-dir resolution, size/speed/ETA formatting, 5 GB cap
@@ -245,7 +247,7 @@ StreamNest/
 │       └── settings_store.rs   # Encrypted settings persistence
 ├── assets/                     # App icons (embedded at compile time)
 ├── extension/                  # Companion extension (Chromium + Firefox MV3)
-└── .github/workflows/ci.yml    # fmt, clippy, tests, packaging
+└── .github/workflows/ci.yml    # fmt, clippy, tests on Linux/Windows/macOS + packaging
 ```
 
 ---
@@ -258,7 +260,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The suite contains 90 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
+CI runs the suite on **Linux, Windows and macOS** (Windows also builds the icon-bearing release
+binary).
+
+The suite contains over 100 unit tests. They cover URL validation, path handling, byte/speed/ETA/duration formatting,
 playlist ranges, format selectors, quality option extraction, metadata parsing, thumbnail URL safety,
 PNG decoding/downscaling/extension detection, yt-dlp argument construction, progress-line parsing,
 FFmpeg version parsing, password validation, encrypted-store round-trips, runtime version detection,

@@ -1,6 +1,6 @@
 [package]
 name = "streamnest"
-version = "3.6.0"
+version = "3.7.0"
 edition = "2021"
 rust-version = "1.88"
 description = "StreamNest — cross-platform media downloader built with Rust, egui and yt-dlp"

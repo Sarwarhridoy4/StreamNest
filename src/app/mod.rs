@@ -535,6 +535,9 @@ impl StreamNestApp {
                 AppEvent::FfmpegFinished(result) => self.handle_ffmpeg_finished(result),
                 AppEvent::YtdlpVersion(version) => {
                     self.ytdlp_version = version.clone().unwrap_or_default();
+                    // EJS flags depend on the yt-dlp version; keep metadata dumps working on
+                    // older Windows/PATH builds that reject --js-runtimes.
+                    self.refresh_extractor_options();
                     match version {
                         Some(version) => {
                             self.push_ytdlp_log(format!(
