@@ -185,7 +185,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -952,7 +952,7 @@ dependencies = [
  "epaint",
  "log",
  "profiling",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "type-map",
  "web-time",
  "wgpu",
@@ -1511,7 +1511,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "windows",
 ]
 
@@ -1790,7 +1790,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "windows-link 0.100.0",
 ]
 
@@ -2041,7 +2041,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "unicode-ident",
 ]
 
@@ -2054,7 +2054,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2886,7 +2886,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -3191,7 +3191,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -3345,11 +3345,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.30"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
+checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
 dependencies = [
- "thiserror-impl 2.0.30",
+ "thiserror-impl 2.0.31",
 ]
 
 [[package]]
@@ -3365,9 +3365,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.30"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
+checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3623,7 +3623,7 @@ dependencies = [
  "peniko",
  "png",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -3939,7 +3939,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-wasm",
@@ -4030,7 +4030,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
@@ -4369,7 +4369,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",

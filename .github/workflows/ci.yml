@@ -42,6 +42,18 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: No Python dependency manifests
+        run: |
+          # The Python/Flet tree (uv.lock -> flet[all] -> pillow 13.0.0,
+          # CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9) was removed in the Rust rewrite.
+          manifests=$(git ls-files | grep -E '(^|/)(uv\.lock|pyproject\.toml|poetry\.lock|Pipfile(\.lock)?|requirements[^/]*\.txt|setup\.py)$' || true)
+          if [ -n "$manifests" ]; then
+            echo "::error::Python dependency manifests are not allowed in the Rust tree (see SECURITY.md):"
+            echo "$manifests"
+            exit 1
+          fi
+          echo "No Python dependency manifests in the tree."
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
