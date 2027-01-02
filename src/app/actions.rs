@@ -636,7 +636,8 @@ impl StreamNestApp {
             return Some(
                 "Per the yt-dlp EJS wiki, YouTube needs the yt-dlp-ejs solver scripts and a \
                  supported JS runtime: Deno 2.3+ (recommended), node 22+, QuickJS 2023-12-9+ \
-                 (any QuickJS-ng); bun is deprecated and capped at 1.3.14. StreamNest enables \
+                 (any QuickJS-ng); yt-dlp deprecates bun, so StreamNest no longer detects or \
+                 offers it and installs/updates Deno automatically. StreamNest enables \
                  --remote-components ejs:github for installs that do not bundle the scripts. \
                  Press \"Fix automatically\" to install/apply Deno, or choose a runtime and EJS \
                  mode in Settings -> Quick setup."

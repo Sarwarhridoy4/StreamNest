@@ -9,7 +9,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 - **GUI:** [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe)
 - **Engine:** `yt-dlp` CLI + `ffmpeg` (no Python at runtime)
 - **Author:** Sarwar Hossain ([Sarwarhridoy4](https://github.com/Sarwarhridoy4))
-- **Version:** 3.4.4
+- **Version:** 3.5.0
 
 > **100% Rust.** StreamNest is a single native binary: no Python interpreter, no interpreter packages and
 > no Python code in the repository. Everything it needs at runtime is the standalone `yt-dlp` executable
@@ -27,7 +27,7 @@ live progress/speed/ETA, an encrypted download history, and a System/Dark/Light 
 | FFmpeg | Detection with version parsing, platform-specific install hints, guided auto-install (apt/dnf/yum/pacman/zypper/brew/winget) |
 | History | Fernet-encrypted local history (50 entries) with details dialog and erase confirmation |
 | Settings | Encrypted persistence of all engine options, debounced writes |
-| Automatic setup | Detects/installs a JS runtime (Deno recommended; node/QuickJS supported; bun deprecated), keeps yt-dlp current, detects 9 browsers, applies `--js-runtimes`, `--remote-components ejs:github` and cookies automatically; one-click "Fix automatically" on failures |
+| Automatic setup | Detects/installs a JS runtime (Deno recommended and kept current; node/QuickJS supported; bun deprecated and ignored), keeps yt-dlp current, detects 9 browsers, applies `--js-runtimes`, `--remote-components ejs:github` and cookies automatically; one-click "Fix automatically" on failures |
 | Companion extension | Bundled Manifest V3 extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox; send the current page or right-click a link straight into the app |
 | Engine options | Subtitles (write/embed/convert), thumbnails (write/embed/convert), cookies (browser/file), proxy, rate limit, sleep intervals, download archive, format sort, chapters, metadata, user-agent/referer, socket timeout, overwrite flags |
 | Security | URL validation (blocks localhost/private IPs/credentials/dangerous ports), 5 GB per-file cap, 0o600 key files, atomic writes, argv-only subprocess calls |
@@ -75,7 +75,7 @@ original PNG in [`screenshots/`](screenshots).
 | Rust 1.76+ (`cargo`) | Building the app |
 | [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) standalone binary | Download engine (found on `PATH`, downloaded by the app, or set `STREAMNEST_YTDLP`) |
 | [`ffmpeg`](https://ffmpeg.org/) | Merge/remux, MP3 extraction, subtitle/thumbnail embedding |
-| A JavaScript runtime (`deno` 2.3+, `node` 22+, `quickjs` 2023-12-9+; `bun` 1.2.11–1.3.14 deprecated) | Needed by `yt-dlp-ejs` for full YouTube support; StreamNest installs Deno for you if none is usable |
+| A JavaScript runtime (`deno` 2.3+, `node` 22+, `quickjs` 2023-12-9+; `bun` is deprecated by yt-dlp and not supported) | Needed by `yt-dlp-ejs` for full YouTube support; StreamNest installs Deno for you if none is usable and refreshes its managed build every 30 days |
 | `curl` or `wget` | Fetching thumbnail previews and installing the standalone yt-dlp/Deno binaries (argv-only) |
 
 Linux additionally needs the usual desktop build libraries for `winit`/`glutin`:
@@ -116,9 +116,11 @@ Every tagged release ships four self-contained desktop packages plus two browser
 
 On launch StreamNest runs a background setup pass that follows the official yt-dlp guidance: it
 installs the current standalone yt-dlp build when it is missing or more than 30 days old (that build
-bundles `yt-dlp-ejs`), detects Deno/Node/QuickJS/Bun on `PATH` and in common install locations,
-installs Deno into the app's tools directory when no supported runtime exists, detects installed
-browsers and applies the detected runtime to every download and metadata request. **Settings → Quick
+bundles `yt-dlp-ejs`), detects Deno/Node/QuickJS on `PATH` and in common install locations (yt-dlp's
+deprecated bun runtime is ignored), installs Deno into the app's tools directory when no supported
+runtime exists and refreshes that managed build every 30 days, detects installed browsers, installs
+Python's `secretstorage` when GNOME-keyring cookies need it, applies `--remote-components ejs:github`
+and the detected runtime to every download and metadata request. **Settings → Quick
 setup** shows the detected values, offers one-click **Detect & fix automatically**, and lets you
 choose a JS runtime or browser cookies directly. Failure dialogs have **Fix automatically** and
 **Open settings** buttons; the fix also enables cookies from your detected browser on 403/sign-in
