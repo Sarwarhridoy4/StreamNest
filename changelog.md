@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Security / repository hygiene
+- Documented Dependabot alert #12 (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow `ImageMath`
+  divide-by-`-1` crash) in `SECURITY.md`: the vulnerable `pillow 13.0.0` came from `flet[all] 1.0.5`
+  in the removed Python/Flet 2.1.0 `uv.lock`, not from the Rust application. There is no patched
+  Pillow version, so removal is the fix.
+- CI now fails if a Python dependency manifest (`uv.lock`, `pyproject.toml`, `requirements*.txt`,
+  `Pipfile*`, `poetry.lock`, `setup.py`) is committed, preventing the stale dependency from returning.
+- Repository admins should dismiss the stale alert with reason "This is not used"; the automation
+  token lacks the `security_events` permission required to dismiss it.
+
 ## [3.4.4] - 2027-01-01
 
 ### Added — Inter typeface

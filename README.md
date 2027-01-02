@@ -275,6 +275,9 @@ yt-dlp runtime/cookie/keyring flag construction, failure diagnostics, and compan
 - **FFmpeg installs** — commands are built from an allowlist of package managers, no shells are spawned,
   and passwords are validated (length, control characters) and passed over stdin to `sudo -S`.
 - **No shells** — every external command is executed with an explicit argv vector.
+- **No Python dependencies** — only `Cargo.toml` / `Cargo.lock` are tracked; CI rejects Python
+  dependency manifests. Dependency advisories and the stale Pillow alert are documented in
+  [SECURITY.md](SECURITY.md).
 
 ---
 
